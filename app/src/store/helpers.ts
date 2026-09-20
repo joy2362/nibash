@@ -1,4 +1,4 @@
-import { MONTHS, HIST_EXPENSE } from './seed';
+import { MONTHS } from './seed';
 import { today, fromDateStr } from './now';
 import type { AppState, Category, Account, Person, Profile, Debt, Transaction, RecurringTransaction } from './types';
 
@@ -51,7 +51,6 @@ export function monthTotals(state: AppState, offset: number) {
 }
 
 export function expenseTotalFor(state: AppState, offset: number) {
-  if (offset <= -2 && HIST_EXPENSE[offset] != null) return HIST_EXPENSE[offset];
   return monthTotals(state, offset).expense;
 }
 
@@ -186,10 +185,7 @@ export function computePie(state: AppState, offset: number) {
 
 export type ReportRange = 'month' | '3mo' | '6mo' | 'year';
 
-/** Sums real `monthTotals` across every month a range spans — deliberately
- * doesn't fall back to `HIST_EXPENSE`'s placeholder figures the way the
- * decorative trend chart does, since these numbers back real income/expense
- * totals a user might act on, not just a rough visual shape. A month with no
+/** Sums real `monthTotals` across every month a range spans. A month with no
  * real transactions correctly contributes 0. */
 export function rangeTotals(state: AppState, range: ReportRange, off: number) {
   let income = 0;

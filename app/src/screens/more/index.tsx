@@ -29,15 +29,16 @@ const MENU: { key: any; label: string }[] = [
 
 export function MoreMenuScreen() {
   const s = useStore();
+  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
   const previewFor = (key: string) => {
     switch (key) {
-      case 'moreAccounts': return `${s.accounts.length} accounts`;
-      case 'moreCategories': return `${s.categories.length} categories`;
-      case 'moreProfiles': return `${s.profiles.length} profiles`;
-      case 'moreDebts': return `${s.debts.length} debts`;
+      case 'moreAccounts': return plural(s.accounts.length, 'account');
+      case 'moreCategories': return `${s.categories.length} ${s.categories.length === 1 ? 'category' : 'categories'}`;
+      case 'moreProfiles': return plural(s.profiles.length, 'profile');
+      case 'moreDebts': return plural(s.debts.length, 'debt');
       case 'moreBills': return `${s.bills.filter((b) => !b.paid).length} due`;
       case 'moreSubscriptions': return `${s.subscriptions.length} active`;
-      case 'moreNotes': return `${s.notesList.length} notes`;
+      case 'moreNotes': return plural(s.notesList.length, 'note');
       default: return '';
     }
   };
@@ -567,12 +568,15 @@ export function SettingsScreen() {
   return (
     <Screen>
       <Header title="Settings" onBack={s.backToMore} />
-      <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 14, marginBottom: 20 }}>
-        <View style={[styles.avatar, { width: 48, height: 48, borderRadius: 24 }]}><Text style={styles.avatarText}>A</Text></View>
-        <View style={{ flex: 1 }}>
-          <Text style={{ fontFamily: fonts.bodyMedium, fontSize: 15, color: colors.text }}>Alex Rahman</Text>
-          <Text style={styles.mutedSmall}>alex.rahman@email.com</Text>
+      <Card onPress={() => s.setDash('moreProfiles')} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, marginBottom: 20 }}>
+        <View style={[styles.avatar, { width: 48, height: 48, borderRadius: 24 }]}>
+          <Text style={styles.avatarText}>{(s.profiles.find((p) => p.id === 'me')?.name || 'Me').charAt(0).toUpperCase()}</Text>
         </View>
+        <View style={{ flex: 1 }}>
+          <Text style={{ fontFamily: fonts.bodyMedium, fontSize: 15, color: colors.text }}>{s.profiles.find((p) => p.id === 'me')?.name || 'Me'}</Text>
+          <Text style={styles.mutedSmall}>{s.profiles.length} profile{s.profiles.length === 1 ? '' : 's'}</Text>
+        </View>
+        <ChevronRight />
       </Card>
 
       <Text style={styles.mutedLabel}>Preferences</Text>
@@ -647,7 +651,6 @@ export function SettingsScreen() {
           <Text style={[styles.mutedTiny, { marginLeft: 'auto' }]}>1.0.0</Text>
         </View>
       </Card>
-      <SecondaryButton label="Sign out" onPress={() => {}} />
     </Screen>
   );
 }

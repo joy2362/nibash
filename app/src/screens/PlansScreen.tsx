@@ -69,7 +69,7 @@ function BudgetsTab() {
     const overrideAmt = s.budgetOverrides[`${b.id}:${off}`];
     const amount = overrideAmt != null ? overrideAmt : b.amount;
     const spent = monthTx(s, off).filter((t) => t.type === 'expense' && t.catId === b.catId).reduce((sum, t) => sum + t.amount, 0);
-    const pct = Math.min(100, Math.round((spent / amount) * 100));
+    const pct = amount > 0 ? Math.min(100, Math.round((spent / amount) * 100)) : 0;
     return { id: b.id, category: cat.name, spent, amount, pct, warn: pct >= 90, barColor: pct >= 100 ? colors.expense : pct >= 90 ? colors.warning : colors.income };
   });
   return (
@@ -109,7 +109,7 @@ function GoalsTab() {
       </View>
       <View style={{ gap: 10 }}>
         {s.goals.map((g) => {
-          const pct = Math.min(100, Math.round((g.saved / g.target) * 100));
+          const pct = g.target > 0 ? Math.min(100, Math.round((g.saved / g.target) * 100)) : 0;
           return (
             <Card key={g.id}>
               <View style={styles.rowBetween}>

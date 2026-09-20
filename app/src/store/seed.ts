@@ -175,8 +175,6 @@ export function buildSeedTransactions(now: Date = new Date()): Transaction[] {
   ];
 }
 
-export const HIST_EXPENSE: Record<number, number> = { '-5': 36000, '-4': 41000, '-3': 33000, '-2': 45000 } as any;
-
 export const seedWidgets: Widgets = {
   balance: true, incomeExpense: true, budget: true, bills: true, debts: true,
   shopping: true, goals: true, subscriptions: false, profile: false, recent: true,

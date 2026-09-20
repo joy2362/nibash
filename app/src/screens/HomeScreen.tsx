@@ -47,12 +47,12 @@ export function HomeScreen() {
   const iOweTotal = s.debts.filter((d) => d.direction === 'owe').reduce((sum, d) => sum + (d.original - d.payments.reduce((a, p) => a + p.amount, 0)), 0);
   const owedToMeTotal = s.debts.filter((d) => d.direction === 'owed').reduce((sum, d) => sum + (d.original - d.payments.reduce((a, p) => a + p.amount, 0)), 0);
   const topList = s.shoppingLists[0];
-  const topChecked = topList.items.filter((i) => i.checked).length;
+  const topChecked = topList ? topList.items.filter((i) => i.checked).length : 0;
   const topGoal = s.goals[0];
   const subsMonthly = s.subscriptions.reduce((sum, sub) => sum + (sub.cycle === 'Yearly' ? sub.amount / 12 : sub.amount), 0);
-  const profileRows = ['me', 'partner'].map((pid) => ({
-    name: s.profiles.find((p) => p.id === pid)?.name || pid,
-    amountFormatted: fmtAbs(s.transactions.filter((t) => t.type === 'expense' && t.profileId === pid && t.date.slice(0, 7) === monthKey(off)).reduce((sum, t) => sum + t.amount, 0)),
+  const profileRows = s.profiles.map((p) => ({
+    name: p.name,
+    amountFormatted: fmtAbs(s.transactions.filter((t) => t.type === 'expense' && t.profileId === p.id && t.date.slice(0, 7) === monthKey(off)).reduce((sum, t) => sum + t.amount, 0)),
   }));
 
   const now = today();
@@ -166,7 +166,7 @@ export function HomeScreen() {
         </Card>
       )}
 
-      {s.widgets.shopping && (
+      {s.widgets.shopping && topList && (
         <Card onPress={s.goShopping} style={{ marginBottom: 14 }}>
           <View style={styles.rowBetween}>
             <Text style={styles.cardTitle}>{topList.name}</Text>
@@ -176,13 +176,13 @@ export function HomeScreen() {
         </Card>
       )}
 
-      {s.widgets.goals && (
+      {s.widgets.goals && topGoal && (
         <Card onPress={s.goGoals} style={{ marginBottom: 14 }}>
           <View style={styles.rowBetween}>
             <Text style={styles.cardTitle}>{topGoal.name}</Text>
-            <Text style={styles.mutedSmall}>{Math.min(100, Math.round((topGoal.saved / topGoal.target) * 100))}%</Text>
+            <Text style={styles.mutedSmall}>{topGoal.target > 0 ? Math.min(100, Math.round((topGoal.saved / topGoal.target) * 100)) : 0}%</Text>
           </View>
-          <ProgressBar pct={(topGoal.saved / topGoal.target) * 100} />
+          <ProgressBar pct={topGoal.target > 0 ? (topGoal.saved / topGoal.target) * 100 : 0} />
         </Card>
       )}
 

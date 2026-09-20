@@ -4,11 +4,7 @@ import {
   subscriptionsRepo, recurringTransactionsRepo, goalsRepo, budgetsRepo, budgetOverridesRepo, shoppingListsRepo,
   shoppingTemplatesRepo, notesRepo, transactionsRepo, settingsRepo, readLegacyAccountBalances,
 } from '../db/repo';
-import {
-  seedAccounts, seedCategories, seedProfiles, seedPeople, seedDebts, buildSeedBills,
-  buildSeedSubscriptions, buildSeedRecurring, seedGoals, seedBudgets, seedShoppingLists, seedShoppingTemplates,
-  seedNotes, buildSeedTransactions, seedWidgets,
-} from './seed';
+import { seedProfiles, seedWidgets } from './seed';
 import { txSign } from './helpers';
 import { todayStr, fromDateStr, toDateStr } from './now';
 import type { AppState, Account, Transaction } from './types';
@@ -81,14 +77,29 @@ export async function hydrateStore(): Promise<boolean> {
     shoppingTemplatesRepo.getAll(), notesRepo.getAll(), transactionsRepo.getAll(), settingsRepo.get(),
   ]);
 
-  const isFirstRun = accounts.length === 0 && categories.length === 0 && transactions.length === 0;
+  // A genuinely fresh install now leaves accounts/categories/transactions
+  // empty indefinitely (no auto-seeded demo data), so their emptiness can no
+  // longer signal "first run" — every subsequent launch before the user adds
+  // anything would otherwise be misdetected as first-run too, re-seeding
+  // `widgets`/`profiles` and stomping every setting the user had already
+  // changed. `settings` is only ever null before `persistAll()`'s first
+  // write, making it the one reliable "has this database ever been
+  // initialized" signal.
+  const isFirstRun = settings === null;
 
   if (isFirstRun) {
+    // A genuinely fresh install starts completely empty — no demo accounts,
+    // transactions, bills, etc. The one exception is a single "Me" profile
+    // (filtered out of seedProfiles, which also has a demo "Nadia" entry):
+    // profileId defaults to 'me' throughout the app and Home's avatar/name
+    // reads profiles[0], so that's a structural baseline, not sample content.
+    // widgets keeps seedWidgets' toggle defaults for the same reason — a
+    // settings default, not fake financial data.
     useStore.setState({
-      accounts: seedAccounts, categories: seedCategories, profiles: seedProfiles, people: seedPeople,
-      debts: seedDebts, bills: buildSeedBills(), subscriptions: buildSeedSubscriptions(), recurringTransactions: buildSeedRecurring(),
-      goals: seedGoals, budgets: seedBudgets, budgetOverrides: {}, shoppingLists: seedShoppingLists,
-      shoppingTemplates: seedShoppingTemplates, notesList: seedNotes, transactions: buildSeedTransactions(),
+      accounts: [], categories: [], profiles: seedProfiles.filter((p) => p.id === 'me'), people: [],
+      debts: [], bills: [], subscriptions: [], recurringTransactions: [],
+      goals: [], budgets: [], budgetOverrides: {}, shoppingLists: [],
+      shoppingTemplates: [], notesList: [], transactions: [],
       widgets: seedWidgets, ledgerBalancesMigrated: true,
     });
     await persistAll(useStore.getState());
