@@ -15,7 +15,7 @@ type PersistedSlice = keyof Pick<AppState,
   | 'notesList' | 'transactions'
 >;
 
-const SETTINGS_KEYS = ['currency', 'pinLockOn', 'biometricOn', 'notifOn', 'weeklyEmailOn', 'lastWeeklySummaryAt', 'autoBackupOption', 'lastExportAt', 'lastAutoBackupAt', 'ledgerBalancesMigrated', 'welcomeTourSeen', 'widgets', 'budgetAlertsSent'] as const;
+const SETTINGS_KEYS = ['currency', 'pinLockOn', 'biometricOn', 'notifOn', 'weeklyEmailOn', 'lastWeeklySummaryAt', 'autoBackupOption', 'lastExportAt', 'lastAutoBackupAt', 'ledgerBalancesMigrated', 'welcomeTourSeen', 'hideBalances', 'widgets', 'budgetAlertsSent'] as const;
 
 /** One-time backfill for an install that predates ledger-derived balances
  * (PLAN.md's "Part D"): for each account, reads its old raw `balance`
@@ -159,6 +159,7 @@ function pickSettings(state: AppState) {
     lastAutoBackupAt: state.lastAutoBackupAt,
     ledgerBalancesMigrated: state.ledgerBalancesMigrated,
     welcomeTourSeen: state.welcomeTourSeen,
+    hideBalances: state.hideBalances,
     widgets: state.widgets,
     budgetAlertsSent: state.budgetAlertsSent,
   };

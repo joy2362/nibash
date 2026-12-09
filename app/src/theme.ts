@@ -51,6 +51,23 @@ export const gradients = {
   expense: ['rgba(248,113,113,0.18)', 'rgba(248,113,113,0.02)'] as const,
 };
 
+/**
+ * Account card faces (Home wallet stack, Accounts screen). Known Bangladeshi
+ * mobile wallets get their own brand hue; everything else is keyed by type.
+ * `fg` is the solid accent used for icon tiles on dark surfaces.
+ */
+export const accountBrands = {
+  bkash:  { gradient: ['#e2136e', '#a50d52', '#5e0830'] as const, fg: '#f472b6' },
+  nagad:  { gradient: ['#f6921e', '#d0541b', '#7a2a10'] as const, fg: '#fb923c' },
+  rocket: { gradient: ['#8c3494', '#5e1f66', '#33103a'] as const, fg: '#d58ae0' },
+  bank:   { gradient: ['#3b6cf0', '#2346b8', '#152a70'] as const, fg: '#60a5fa' },
+  card:   { gradient: ['#475569', '#2b3445', '#161b26'] as const, fg: '#cbd5e1' },
+  cash:   { gradient: ['#14a37f', '#0d7259', '#073f32'] as const, fg: '#34d399' },
+  wallet: { gradient: ['#c026d3', '#86198f', '#4a0d50'] as const, fg: '#e879f9' },
+  other:  { gradient: ['#7c5ce6', '#5236b0', '#2a1b5e'] as const, fg: '#c4b5fd' },
+};
+export type AccountBrandKey = keyof typeof accountBrands;
+
 /** color-mix(in srgb, var(--color-text) a%, transparent) equivalent */
 export function textAlpha(a: number) {
   return `rgba(243, 239, 251, ${a})`;

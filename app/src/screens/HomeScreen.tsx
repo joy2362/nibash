@@ -1,16 +1,17 @@
 import React from 'react';
-import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
+import { View, Text, Pressable, ScrollView, StyleSheet, Animated } from 'react-native';
 import { useStore } from '../store/useStore';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Path } from 'react-native-svg';
 import { colors, fonts, textAlpha, tint, gradients } from '../theme';
-import { FadeIn, PressableScale, Tilt3D, Float, CountUp } from '../components/motion';
+import { FadeIn, PressableScale, Tilt3D, Float, CountUp, useAnimatedValue } from '../components/motion';
 import {
   monthLabel, monthShort, monthKey, monthTotals, fmtAbs, fmtSigned, dayFmt, computePie, catById, txSign, accountBalances,
 } from '../store/helpers';
 import { today, toDateStr } from '../store/now';
 import { Card, ChevronLeft, ChevronRight, ProgressBar, resolveColor, SearchIcon, IconTile, EmptyState } from '../components/primitives';
 import { Sparkline, Donut } from '../components/charts';
+import { WalletStack, EyeToggle, moneyText, MASK } from '../components/accounts';
 import type { Transaction } from '../store/types';
 
 function txView(state: ReturnType<typeof useStore.getState>, t: Transaction) {
@@ -133,9 +134,13 @@ export function HomeScreen() {
           <LinearGradient colors={gradients.hero} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.hero}>
             <Float style={styles.heroOrb} dx={18} dy={12} duration={7000} />
             <Float style={styles.heroOrb2} dx={-14} dy={-10} duration={5200} delay={800} />
-            <Text style={styles.heroLabel}>Total balance</Text>
+            <View style={styles.heroLabelRow}>
+              <Text style={styles.heroLabel}>Total balance</Text>
+              <EyeToggle hidden={s.hideBalances} onPress={s.toggleHideBalances} size={18} />
+            </View>
             <Text style={styles.balanceValue} numberOfLines={1} adjustsFontSizeToFit>
-              <Text style={styles.balanceCurrency}>{s.currency}</Text><CountUp value={totalBalance} format={fmtSigned} />
+              <Text style={styles.balanceCurrency}>{s.currency}</Text>
+              {s.hideBalances ? MASK : <CountUp value={totalBalance} format={fmtSigned} />}
             </Text>
             <View style={[styles.deltaChip, { backgroundColor: pct >= 0 ? tint(colors.income, 0.18) : tint(colors.expense, 0.18) }]}>
               <Text style={[styles.deltaText, { color: pct >= 0 ? '#8fe0a4' : '#ffa59a' }]}>
@@ -150,7 +155,7 @@ export function HomeScreen() {
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.heroStatLabel}>Income</Text>
-                    <Text style={styles.heroStatValue} numberOfLines={1}>+{s.currency}{fmtAbs(totals.income)}</Text>
+                    <Text style={styles.heroStatValue} numberOfLines={1}>{s.hideBalances ? s.currency + MASK : `+${s.currency}${fmtAbs(totals.income)}`}</Text>
                   </View>
                 </View>
                 <View style={styles.heroDivider} />
@@ -160,11 +165,12 @@ export function HomeScreen() {
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.heroStatLabel}>Expense</Text>
-                    <Text style={styles.heroStatValue} numberOfLines={1}>−{s.currency}{fmtAbs(totals.expense)}</Text>
+                    <Text style={styles.heroStatValue} numberOfLines={1}>{s.hideBalances ? s.currency + MASK : `−${s.currency}${fmtAbs(totals.expense)}`}</Text>
                   </View>
                 </View>
               </View>
             )}
+            {s.widgets.incomeExpense && <SpendBar income={totals.income} expense={totals.expense} />}
           </LinearGradient>
           </Tilt3D>
         </FadeIn>
@@ -189,22 +195,17 @@ export function HomeScreen() {
         <FadeIn delay={next()}>
           <View style={styles.sectionHead}>
             <Text style={styles.sectionTitle}>Accounts</Text>
-            <PressableScale onPress={() => s.setDash('moreAccounts')} scaleTo={0.92}><Text style={styles.ghostLink}>Manage</Text></PressableScale>
+            <PressableScale onPress={() => s.setDash('moreAccounts')} scaleTo={0.92}><Text style={styles.ghostLink}>See all</Text></PressableScale>
           </View>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 24, marginHorizontal: -20 }} contentContainerStyle={{ gap: 10, paddingHorizontal: 20 }}>
-            {s.accounts.map((a, i) => {
-              const bal = balances[a.id] ?? 0;
-              const hue = ACCOUNT_HUES[i % ACCOUNT_HUES.length];
-              return (
-                <PressableScale key={a.id} onPress={() => s.openAccountDetail(a.id)} style={styles.accountCard} scaleTo={0.95} tilt={12}>
-                  <View style={[styles.accountStripe, { backgroundColor: hue }]} />
-                  <IconTile color={hue} label={a.name.charAt(0).toUpperCase()} size={32} />
-                  <Text style={styles.accountChipName} numberOfLines={1}>{a.name}</Text>
-                  <Text style={[styles.accountChipBalance, bal < 0 && { color: colors.expense }]} numberOfLines={1}>{(bal < 0 ? '−' : '') + s.currency + fmtAbs(bal)}</Text>
-                </PressableScale>
-              );
-            })}
-          </ScrollView>
+          <View style={{ marginBottom: 24 }}>
+            <WalletStack
+              accounts={s.accounts}
+              balances={balances}
+              currency={s.currency}
+              hidden={s.hideBalances}
+              onOpen={s.openAccountDetail}
+            />
+          </View>
         </FadeIn>
       )}
 
@@ -389,7 +390,35 @@ export function HomeScreen() {
   );
 }
 
-const ACCOUNT_HUES = [colors.teal300, colors.accent, colors.info, colors.pink300, colors.income, colors.expense];
+/**
+ * Expense-vs-income bar: red share = what this month's spending ate of the
+ * month's money in; the rest (green) is what's left. Paired with a text label
+ * so it never relies on color alone.
+ */
+function SpendBar({ income, expense }: { income: number; expense: number }) {
+  const total = income + expense;
+  const spentPct = income > 0 ? Math.round((expense / income) * 100) : expense > 0 ? 100 : 0;
+  const share = total > 0 ? expense / total : 0;
+  const v = useAnimatedValue(share, 900);
+  const label = total === 0
+    ? 'No income or spending yet this month'
+    : income === 0 ? 'Spending with no income this month'
+    : spentPct > 100 ? `Spent ${spentPct}% of income — over by ${spentPct - 100}%`
+    : `Spent ${spentPct}% of income · ${100 - spentPct}% left`;
+  return (
+    <View style={{ marginTop: 14 }}>
+      <View style={styles.spendTrack} accessibilityLabel={label}>
+        {total > 0 && (
+          <>
+            <Animated.View style={[styles.spendSeg, { backgroundColor: colors.expense, width: v.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }) }]} />
+            <View style={[styles.spendSeg, { flex: 1, backgroundColor: colors.income }]} />
+          </>
+        )}
+      </View>
+      <Text style={styles.spendLabel}>{label}</Text>
+    </View>
+  );
+}
 
 function GlyphPath({ d, color }: { d: string; color: string }) {
   return (
@@ -439,7 +468,11 @@ const styles = StyleSheet.create({
   hero: { borderRadius: 28, padding: 22, overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)' },
   heroOrb: { position: 'absolute', width: 220, height: 220, borderRadius: 110, right: -70, top: -90, backgroundColor: 'rgba(240,171,252,0.16)' },
   heroOrb2: { position: 'absolute', width: 140, height: 140, borderRadius: 70, left: -50, bottom: -60, backgroundColor: 'rgba(196,181,253,0.14)' },
-  heroLabel: { fontSize: 12, letterSpacing: 0.8, textTransform: 'uppercase', color: 'rgba(255,255,255,0.65)', fontFamily: fonts.bodyMedium, marginBottom: 6 },
+  spendTrack: { height: 8, borderRadius: 999, flexDirection: 'row', overflow: 'hidden', backgroundColor: 'rgba(255,255,255,0.12)', gap: 2 },
+  spendSeg: { height: '100%', borderRadius: 999 },
+  spendLabel: { fontSize: 11.5, color: 'rgba(255,255,255,0.7)', marginTop: 8 },
+  heroLabelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 2 },
+  heroLabel: { fontSize: 12, letterSpacing: 0.8, textTransform: 'uppercase', color: 'rgba(255,255,255,0.65)', fontFamily: fonts.bodyMedium },
   balanceValue: { fontFamily: fonts.headingBold, fontSize: 38, color: '#fff', letterSpacing: -1 },
   balanceCurrency: { fontFamily: fonts.headingSemibold, fontSize: 26, color: 'rgba(255,255,255,0.75)' },
   deltaChip: { alignSelf: 'flex-start', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5, marginTop: 10 },
@@ -461,13 +494,6 @@ const styles = StyleSheet.create({
 
   sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
   sectionTitle: { fontFamily: fonts.headingBold, fontSize: 17, color: colors.text, letterSpacing: -0.2 },
-  accountCard: {
-    width: 148, backgroundColor: colors.surface, borderRadius: 20, padding: 14, paddingTop: 16, gap: 4,
-    borderWidth: 1, borderColor: colors.hairline, overflow: 'hidden',
-  },
-  accountStripe: { position: 'absolute', top: 0, left: 0, right: 0, height: 3, opacity: 0.8 },
-  accountChipName: { fontSize: 12, color: textAlpha(0.55), marginTop: 10 },
-  accountChipBalance: { fontFamily: fonts.headingSemibold, fontSize: 16, color: colors.text },
 
   widget: { marginBottom: 12 },
   widgetHead: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 14 },

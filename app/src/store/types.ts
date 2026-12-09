@@ -339,6 +339,8 @@ export interface AppState extends FormState {
    * gates a weekly local-notification summary instead (Nibash is offline,
    * §2 — see `notifications/index.ts`'s `computeWeeklySummary`). */
   weeklyEmailOn: boolean;
+  /** Privacy: mask balances on Home/Accounts (eye toggle). Persisted setting. */
+  hideBalances: boolean;
   /** epoch ms the weekly summary notification last fired (0 = never). */
   lastWeeklySummaryAt: number;
   widgets: Widgets;

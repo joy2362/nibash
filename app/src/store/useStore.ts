@@ -191,6 +191,7 @@ interface Actions {
   toggleBiometric: () => Promise<void>;
   toggleNotif: () => Promise<void>;
   toggleWeeklyEmail: () => void;
+  toggleHideBalances: () => void;
   toggleBackupEncrypt: () => void;
   toggleUseRecoveryKey: () => void;
   runBackup: () => Promise<void>;
@@ -258,7 +259,7 @@ const initialState: AppState = {
   budgetAlertsSent: {},
   shoppingTemplates: seedShoppingTemplates,
   autoBackupOption: 'Daily', lastExportAt: 0, lastAutoBackupAt: 0, ledgerBalancesMigrated: false, currency: '৳',
-  pinLockOn: true, biometricOn: false, notifOn: true, notifMessage: '', weeklyEmailOn: false, lastWeeklySummaryAt: 0,
+  pinLockOn: true, biometricOn: false, notifOn: true, notifMessage: '', weeklyEmailOn: false, hideBalances: false, lastWeeklySummaryAt: 0,
   widgets: seedWidgets,
   newNoteText: '',
   accounts: seedAccounts,
@@ -893,6 +894,7 @@ export const useStore = create<Store>((set, get) => ({
     }
   },
   toggleWeeklyEmail: () => set((s) => ({ weeklyEmailOn: !s.weeklyEmailOn })),
+  toggleHideBalances: () => set((s) => ({ hideBalances: !s.hideBalances })),
   toggleBackupEncrypt: () => set((s) => ({ backupEncrypt: !s.backupEncrypt, backupToastText: '' })),
   toggleUseRecoveryKey: () => set((s) => ({ useRecoveryKey: !s.useRecoveryKey })),
   runBackup: async () => {

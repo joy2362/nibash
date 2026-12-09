@@ -13,6 +13,11 @@ import {
   PrimaryButton, SecondaryButton, resolveColor, ChevronLeft, ChevronRight,
 } from '../../components/primitives';
 import { BarChart } from '../../components/charts';
+import { LinearGradient } from 'expo-linear-gradient';
+import Svg, { Path } from 'react-native-svg';
+import { gradients } from '../../theme';
+import { FadeIn } from '../../components/motion';
+import { AccountIconTile, EyeToggle, GROUP_LABELS, GROUP_ORDER, accountGroup, moneyText } from '../../components/accounts';
 
 const MENU: { key: any; label: string }[] = [
   { key: 'moreAccounts', label: 'Accounts' },
@@ -66,23 +71,61 @@ export function MoreMenuScreen() {
 export function AccountsScreen() {
   const s = useStore();
   const balances = accountBalances(s);
+  const counted = s.accounts.filter((a) => a.includeInTotal);
+  const total = counted.reduce((sum, a) => sum + (balances[a.id] ?? 0), 0);
+  const groups = GROUP_ORDER
+    .map((g) => ({ g, items: s.accounts.filter((a) => accountGroup(a) === g) }))
+    .filter((x) => x.items.length > 0);
+  const kinds = groups.map((x) => GROUP_LABELS[x.g].toLowerCase());
+  const kindsText = kinds.length <= 1 ? (kinds[0] ?? '') : `${kinds.slice(0, -1).join(', ')} & ${kinds[kinds.length - 1]}`;
   return (
     <Screen>
       <Header title="Accounts" onBack={s.backToMore} right={<AddBtn label="+ Add" onPress={s.openAddAccount} />} />
-      <View style={{ gap: 10 }}>
-        {s.accounts.map((a) => {
-          const bal = balances[a.id] ?? 0;
-          return (
-            <Card key={a.id} onPress={() => s.openAccountDetail(a.id)} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-              <View>
-                <Text style={styles.rowText}>{a.name}</Text>
-                <Text style={styles.mutedTiny}>{a.type}</Text>
-              </View>
-              <Text style={styles.balanceText}>{(bal < 0 ? '−' : '') + s.currency + fmtAbs(bal)}</Text>
-            </Card>
-          );
-        })}
-      </View>
+      {s.accounts.length > 0 && (
+        <FadeIn>
+          <LinearGradient colors={gradients.hero} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.accTotalCard}>
+            <View style={styles.accTotalOrb} />
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+              <Text style={styles.accTotalLabel}>Total balance</Text>
+              <EyeToggle hidden={s.hideBalances} onPress={s.toggleHideBalances} size={18} />
+            </View>
+            <Text style={styles.accTotalValue} numberOfLines={1} adjustsFontSizeToFit>{moneyText(total, s.currency, s.hideBalances)}</Text>
+            <Text style={styles.accTotalSub}>
+              {s.accounts.length} account{s.accounts.length === 1 ? '' : 's'} · {kindsText}
+              {counted.length < s.accounts.length ? ` · ${s.accounts.length - counted.length} excluded from total` : ''}
+            </Text>
+          </LinearGradient>
+        </FadeIn>
+      )}
+      {groups.map(({ g, items }, gi) => {
+        const groupTotal = items.reduce((sum, a) => sum + (balances[a.id] ?? 0), 0);
+        return (
+          <FadeIn key={g} delay={80 + gi * 70} style={{ marginBottom: 18 }}>
+            <View style={styles.accGroupHead}>
+              <Text style={styles.accGroupLabel}>{GROUP_LABELS[g]}</Text>
+              <Text style={styles.accGroupTotal}>{moneyText(groupTotal, s.currency, s.hideBalances)}</Text>
+            </View>
+            <View style={{ gap: 10 }}>
+              {items.map((a) => {
+                const bal = balances[a.id] ?? 0;
+                return (
+                  <Card key={a.id} onPress={() => s.openAccountDetail(a.id)} style={styles.accRow}>
+                    <AccountIconTile account={a} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.accRowName} numberOfLines={1}>{a.name}</Text>
+                      <Text style={styles.mutedTiny}>{a.includeInTotal ? GROUP_LABELS[g] : `${GROUP_LABELS[g]} · not in total`}</Text>
+                    </View>
+                    <Text style={[styles.balanceText, bal < 0 && !s.hideBalances && { color: colors.expense }]}>{moneyText(bal, s.currency, s.hideBalances)}</Text>
+                    <Svg width={16} height={16} viewBox="0 0 24 24" fill="none">
+                      <Path d="M9 6l6 6-6 6" stroke={textAlpha(0.35)} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+                    </Svg>
+                  </Card>
+                );
+              })}
+            </View>
+          </FadeIn>
+        );
+      })}
       {s.accounts.length === 0 && (
         <EmptyState
           iconName="wallet"
@@ -105,8 +148,11 @@ export function AccountDetailScreen() {
     <Screen>
       <Header title={acc.name} onBack={s.backToAccounts} right={<Pressable onPress={s.openEditAccount}><Text style={styles.ghostLink}>Edit</Text></Pressable>} />
       <Card style={{ marginBottom: 20 }}>
-        <Text style={styles.mutedLabel}>Balance</Text>
-        <Text style={styles.bigValue}>{s.currency}{fmtAbs(balance)}</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+          <Text style={styles.mutedLabel}>Balance</Text>
+          <EyeToggle hidden={s.hideBalances} onPress={s.toggleHideBalances} size={18} color={textAlpha(0.6)} />
+        </View>
+        <Text style={styles.bigValue}>{moneyText(balance, s.currency, s.hideBalances)}</Text>
       </Card>
       <Text style={[styles.cardTitle, { marginBottom: 10 }]}>Transactions on this account</Text>
       {tx.map((t) => {
@@ -769,6 +815,16 @@ const styles = StyleSheet.create({
   mutedLabel: { fontSize: 11, letterSpacing: 0.5, textTransform: 'uppercase', color: textAlpha(0.5) },
   cardTitle: { fontFamily: fonts.bodyMedium, fontSize: 14, color: colors.text },
   ghostLink: { color: colors.accent, fontSize: 13 },
+  accTotalCard: { borderRadius: 24, padding: 20, marginBottom: 22, overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)' },
+  accTotalOrb: { position: 'absolute', width: 180, height: 180, borderRadius: 90, right: -60, top: -70, backgroundColor: 'rgba(240,171,252,0.14)' },
+  accTotalLabel: { fontSize: 12, letterSpacing: 0.8, textTransform: 'uppercase', color: 'rgba(255,255,255,0.65)', fontFamily: fonts.bodyMedium },
+  accTotalValue: { fontFamily: fonts.headingBold, fontSize: 34, color: colors.text, letterSpacing: -0.8, marginTop: 6 },
+  accTotalSub: { fontSize: 12.5, color: 'rgba(255,255,255,0.7)', marginTop: 8 },
+  accGroupHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 10, paddingHorizontal: 2 },
+  accGroupLabel: { fontSize: 12, letterSpacing: 0.8, textTransform: 'uppercase', color: textAlpha(0.55), fontFamily: fonts.bodyMedium },
+  accGroupTotal: { fontSize: 12, color: textAlpha(0.45) },
+  accRow: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  accRowName: { fontSize: 15, color: colors.text, fontFamily: fonts.bodyMedium },
   balanceText: { fontFamily: fonts.bodyMedium, fontSize: 15, color: colors.text },
   bigValue: { fontFamily: fonts.bodyMedium, fontSize: 28, color: colors.text },
   midValue: { fontFamily: fonts.bodyMedium, fontSize: 16, color: colors.text },
