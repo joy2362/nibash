@@ -4,7 +4,7 @@ import { useStore } from '../store/useStore';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Path } from 'react-native-svg';
 import { colors, fonts, textAlpha, tint, gradients } from '../theme';
-import { FadeIn, PressableScale } from '../components/motion';
+import { FadeIn, PressableScale, Tilt3D, Float, CountUp } from '../components/motion';
 import {
   monthLabel, monthShort, monthKey, monthTotals, fmtAbs, fmtSigned, dayFmt, computePie, catById, txSign, accountBalances,
 } from '../store/helpers';
@@ -129,12 +129,13 @@ export function HomeScreen() {
 
       {s.widgets.balance && (
         <FadeIn delay={next()}>
+          <Tilt3D style={{ marginBottom: 20 }} radius={28} maxTilt={9}>
           <LinearGradient colors={gradients.hero} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.hero}>
-            <View style={styles.heroOrb} />
-            <View style={styles.heroOrb2} />
+            <Float style={styles.heroOrb} dx={18} dy={12} duration={7000} />
+            <Float style={styles.heroOrb2} dx={-14} dy={-10} duration={5200} delay={800} />
             <Text style={styles.heroLabel}>Total balance</Text>
             <Text style={styles.balanceValue} numberOfLines={1} adjustsFontSizeToFit>
-              <Text style={styles.balanceCurrency}>{s.currency}</Text>{fmtSigned(totalBalance)}
+              <Text style={styles.balanceCurrency}>{s.currency}</Text><CountUp value={totalBalance} format={fmtSigned} />
             </Text>
             <View style={[styles.deltaChip, { backgroundColor: pct >= 0 ? tint(colors.income, 0.18) : tint(colors.expense, 0.18) }]}>
               <Text style={[styles.deltaText, { color: pct >= 0 ? '#8fe0a4' : '#ffa59a' }]}>
@@ -165,13 +166,14 @@ export function HomeScreen() {
               </View>
             )}
           </LinearGradient>
+          </Tilt3D>
         </FadeIn>
       )}
 
       <FadeIn delay={next()}>
         <View style={styles.quickRow}>
           {quick.map((q) => (
-            <PressableScale key={q.label} onPress={q.onPress} style={styles.quickBtn} scaleTo={0.9}>
+            <PressableScale key={q.label} onPress={q.onPress} style={styles.quickBtn} scaleTo={0.9} tilt={16}>
               <View style={[styles.quickIcon, { backgroundColor: tint(q.color, 0.14), borderColor: tint(q.color, 0.28) }]}>
                 <Svg width={20} height={20} viewBox="0 0 24 24" fill="none">
                   <Path d={q.icon} stroke={q.color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
@@ -194,7 +196,7 @@ export function HomeScreen() {
               const bal = balances[a.id] ?? 0;
               const hue = ACCOUNT_HUES[i % ACCOUNT_HUES.length];
               return (
-                <PressableScale key={a.id} onPress={() => s.openAccountDetail(a.id)} style={styles.accountCard} scaleTo={0.95}>
+                <PressableScale key={a.id} onPress={() => s.openAccountDetail(a.id)} style={styles.accountCard} scaleTo={0.95} tilt={12}>
                   <View style={[styles.accountStripe, { backgroundColor: hue }]} />
                   <IconTile color={hue} label={a.name.charAt(0).toUpperCase()} size={32} />
                   <Text style={styles.accountChipName} numberOfLines={1}>{a.name}</Text>
@@ -434,7 +436,7 @@ const styles = StyleSheet.create({
   },
   todayPillLabel: { color: colors.accent, fontSize: 12, fontFamily: fonts.headingSemibold },
 
-  hero: { borderRadius: 28, padding: 22, marginBottom: 20, overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)' },
+  hero: { borderRadius: 28, padding: 22, overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)' },
   heroOrb: { position: 'absolute', width: 220, height: 220, borderRadius: 110, right: -70, top: -90, backgroundColor: 'rgba(240,171,252,0.16)' },
   heroOrb2: { position: 'absolute', width: 140, height: 140, borderRadius: 70, left: -50, bottom: -60, backgroundColor: 'rgba(196,181,253,0.14)' },
   heroLabel: { fontSize: 12, letterSpacing: 0.8, textTransform: 'uppercase', color: 'rgba(255,255,255,0.65)', fontFamily: fonts.bodyMedium, marginBottom: 6 },

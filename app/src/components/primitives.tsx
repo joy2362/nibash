@@ -81,7 +81,7 @@ export function Header({ title, onBack, right }: { title: string; onBack?: () =>
 export function Card({ children, style, onPress }: { children: React.ReactNode; style?: StyleProp<ViewStyle>; onPress?: () => void }) {
   if (onPress) {
     return (
-      <PressableScale onPress={onPress} style={[styles.card, style]} scaleTo={0.98}>
+      <PressableScale onPress={onPress} style={[styles.card, style]} scaleTo={0.98} tilt={5}>
         {children}
       </PressableScale>
     );

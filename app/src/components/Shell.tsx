@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path, Line, Rect, Circle } from 'react-native-svg';
 import { useStore } from '../store/useStore';
 import { colors, fonts, blackAlpha, shadow, gradients, tint, textAlpha } from '../theme';
-import { haptic, PressableScale } from './motion';
+import { haptic, PressableScale, useReduceMotion } from './motion';
 import type { DashKey } from '../store/types';
 
 function navColor(active: boolean) {
@@ -77,6 +77,17 @@ export function BottomNav() {
   React.useEffect(() => {
     Animated.spring(rot, { toValue: fabOpen ? 1 : 0, useNativeDriver: NATIVE, speed: 14, bounciness: 8 }).start();
   }, [fabOpen]);
+  const reduce = useReduceMotion();
+  const pulse = React.useRef(new Animated.Value(0)).current;
+  React.useEffect(() => {
+    if (reduce) return;
+    const loop = Animated.loop(Animated.sequence([
+      Animated.timing(pulse, { toValue: 1, duration: 1800, easing: Easing.out(Easing.quad), useNativeDriver: NATIVE }),
+      Animated.delay(1400),
+    ]));
+    loop.start();
+    return () => loop.stop();
+  }, [reduce]);
 
   return (
     <View style={[styles.navWrap, { bottom: Math.max(insets.bottom, 12) }]} pointerEvents="box-none">
@@ -84,6 +95,12 @@ export function BottomNav() {
         <NavItem label="Home" active={dash === 'home'} onPress={goHome} Icon={HomeIcon} />
         <NavItem label="Activity" active={dash === 'activity'} onPress={goActivity} Icon={ActivityIcon} />
         <View style={styles.fabSlot}>
+          {!fabOpen && !reduce && (
+            <Animated.View pointerEvents="none" style={[styles.fabRing, {
+              opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.55, 0] }),
+              transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.55] }) }],
+            }]} />
+          )}
           <PressableScale onPress={toggleFab} hapticKind="medium" scaleTo={0.9} style={styles.fab}>
             <LinearGradient colors={gradients.accent} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[StyleSheet.absoluteFill, { borderRadius: 30 }]} />
             <Animated.View style={{ transform: [{ rotate: rot.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '135deg'] }) }] }}>
@@ -165,10 +182,14 @@ export function FabMenu() {
               style={{
                 width: '30%',
                 opacity: v,
-                transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [16 + i * 8, 0] }) }],
+                transform: [
+                  { perspective: 700 },
+                  { translateY: v.interpolate({ inputRange: [0, 1], outputRange: [16 + i * 8, 0] }) },
+                  { rotateX: v.interpolate({ inputRange: [0, 1], outputRange: [`${60 + i * 6}deg`, '0deg'] }) },
+                ],
               }}
             >
-              <PressableScale onPress={it.onPress} scaleTo={0.92} style={styles.fabTile}>
+              <PressableScale onPress={it.onPress} scaleTo={0.92} tilt={16} style={styles.fabTile}>
                 <View style={[styles.fabTileIcon, { backgroundColor: tint(it.color, 0.15), borderColor: tint(it.color, 0.3) }]}>
                   <ActionIcon kind={it.kind} color={it.color} />
                 </View>
@@ -194,6 +215,10 @@ const styles = StyleSheet.create({
   navActiveBg: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, borderRadius: 15, backgroundColor: tint(colors.accent, 0.14) },
   navLabel: { fontSize: 10.5 },
   fabSlot: { flex: 1, height: '100%', alignItems: 'center', justifyContent: 'center' },
+  fabRing: {
+    position: 'absolute', width: 60, height: 60, borderRadius: 30, top: '50%', marginTop: -45,
+    borderWidth: 2, borderColor: colors.accent,
+  },
   fab: {
     width: 60, height: 60, borderRadius: 30, alignItems: 'center', justifyContent: 'center',
     marginTop: -30, borderWidth: 4, borderColor: colors.bg, ...shadow.glow,
