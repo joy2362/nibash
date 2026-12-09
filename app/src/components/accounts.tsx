@@ -1,7 +1,7 @@
 // Account presentation shared by Home's wallet stack and the Accounts screen:
 // brand colors/icons per account, the hide-balance eye, and the stack itself.
 import React from 'react';
-import { View, Text, StyleSheet, LayoutAnimation, Platform, UIManager } from 'react-native';
+import { View, Text, StyleSheet, Animated, Platform } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Path, Circle, Rect } from 'react-native-svg';
 import { accountBrands, AccountBrandKey, fonts, tint } from '../theme';
@@ -9,9 +9,7 @@ import { fmtAbs } from '../store/helpers';
 import type { Account } from '../store/types';
 import { PressableScale, haptic, useReduceMotion } from './motion';
 
-if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
-  UIManager.setLayoutAnimationEnabledExperimental(true);
-}
+const NATIVE = Platform.OS !== 'web';
 
 export type AccountGroup = 'bank' | 'mobile' | 'cash' | 'card' | 'other';
 
@@ -124,11 +122,19 @@ export function EyeToggle({ hidden, onPress, color = 'rgba(255,255,255,0.8)', si
 const FRONT_H = 168;
 const PEEK_H = 54;
 const MAX_STACK = 5;
+const SWITCH_SETTLE_MS = 500;
 
 /**
  * Accounts drawn as physical cards tucked into a wallet: the back cards show
  * only their name strip, the front card is fully visible. Tapping a back card
  * slides it to the front; tapping the front card opens it.
+ *
+ * Every card stays mounted in the same render order (stable keys, never
+ * reordered) and is absolutely positioned by an Animated "slot" value — only
+ * the slot changes when the front card changes. Reordering children under
+ * LayoutAnimation was the original approach and broke on the New
+ * Architecture: a moved card was treated as removed + re-created and could be
+ * left invisible, leaving a gap in the stack.
  */
 export function WalletStack({
   accounts, balances, currency, hidden, onOpen,
@@ -139,85 +145,123 @@ export function WalletStack({
   hidden: boolean;
   onOpen: (id: string) => void;
 }) {
-  const reduce = useReduceMotion();
   const shown = accounts.slice(0, MAX_STACK);
   const [frontId, setFrontId] = React.useState<string | undefined>(shown[shown.length - 1]?.id);
+  const switchedAt = React.useRef(0);
   const front = shown.find((a) => a.id === frontId) ?? shown[shown.length - 1];
   if (!front) return null;
-  const ordered = [...shown.filter((a) => a.id !== front.id), front];
-
-  const bringToFront = (id: string) => {
-    if (!reduce) {
-      LayoutAnimation.configureNext({
-        duration: 380,
-        update: { type: LayoutAnimation.Types.spring, springDamping: 0.78 },
-      });
-    }
-    haptic('select');
-    setFrontId(id);
-  };
+  // Slot 0 = furthest back ... slot n-1 = front. Back cards keep their
+  // relative order; the chosen card always takes the last slot.
+  const order = [...shown.filter((a) => a.id !== front.id), front];
+  const slotOf = (id: string) => order.findIndex((a) => a.id === id);
+  const n = shown.length;
+  const height = FRONT_H + (n - 1) * PEEK_H;
 
   return (
-    <View>
-      {ordered.map((a, i) => {
-        const isFront = a.id === front.id;
-        const brand = accountBrand(a);
-        const group = accountGroup(a);
-        const bal = balances[a.id] ?? 0;
-        return (
-          <PressableScale
-            key={a.id}
-            onPress={() => (isFront ? onOpen(a.id) : bringToFront(a.id))}
-            hapticKind={isFront ? 'light' : null}
-            scaleTo={isFront ? 0.97 : 0.99}
-            tilt={isFront ? 7 : 0}
-            accessibilityLabel={`${a.name}, ${moneyText(bal, currency, hidden)}`}
-            style={[
-              styles.card,
-              { height: FRONT_H, zIndex: i, marginTop: i === 0 ? 0 : PEEK_H - FRONT_H },
-              // narrower further back, for a sense of depth
-              !isFront && { marginHorizontal: (ordered.length - 1 - i) * 4 },
-            ]}
-          >
-            <LinearGradient colors={brand.gradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
-            {/* sheen along the top edge so stacked cards read as separate layers */}
-            <View style={styles.topSheen} />
-            {isFront && (
-              <View style={styles.bigGlyph} pointerEvents="none">
-                <AccountGlyph group={group} color="rgba(255,255,255,0.10)" size={130} />
-              </View>
-            )}
-            <View style={styles.headRow}>
-              <View style={styles.glyphChip}>
-                <AccountGlyph group={group} color="#fff" size={17} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.name} numberOfLines={1}>{a.name}</Text>
-                {isFront && <Text style={styles.type}>{GROUP_LABELS[group]}</Text>}
-              </View>
-              {!isFront && <Text style={styles.peekBal} numberOfLines={1}>{moneyText(bal, currency, hidden)}</Text>}
-            </View>
-            {isFront && (
-              <View style={styles.footRow}>
-                <Text style={styles.frontBal} numberOfLines={1} adjustsFontSizeToFit>{moneyText(bal, currency, hidden)}</Text>
-                <View style={styles.openHint}>
-                  <Text style={styles.openHintText}>Open</Text>
-                  <Svg width={12} height={12} viewBox="0 0 24 24" fill="none">
-                    <Path d="M9 6l6 6-6 6" stroke="#fff" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" />
-                  </Svg>
-                </View>
-              </View>
-            )}
-          </PressableScale>
-        );
-      })}
+    <View style={{ height }}>
+      {shown.map((a) => (
+        <StackCard
+          key={a.id}
+          account={a}
+          slot={slotOf(a.id)}
+          count={n}
+          balance={balances[a.id] ?? 0}
+          currency={currency}
+          hidden={hidden}
+          onPress={() => {
+            if (a.id === front.id) {
+              // A card that's still sliding forward sits on top of the stack
+              // mid-flight, so a quick second tap would land on it and open
+              // it by accident — ignore "open" until the switch settles.
+              if (Date.now() - switchedAt.current < SWITCH_SETTLE_MS) return;
+              onOpen(a.id);
+            } else {
+              haptic('select');
+              switchedAt.current = Date.now();
+              setFrontId(a.id);
+            }
+          }}
+        />
+      ))}
     </View>
   );
 }
 
+function StackCard({
+  account: a, slot, count, balance, currency, hidden, onPress,
+}: {
+  account: Account; slot: number; count: number; balance: number; currency: string; hidden: boolean; onPress: () => void;
+}) {
+  const reduce = useReduceMotion();
+  const v = React.useRef(new Animated.Value(slot)).current;
+  React.useEffect(() => {
+    if (reduce) { v.setValue(slot); return; }
+    Animated.spring(v, { toValue: slot, useNativeDriver: NATIVE, speed: 12, bounciness: 6 }).start();
+  }, [slot, reduce]);
+
+  const isFront = slot === count - 1;
+  const brand = accountBrand(a);
+  const group = accountGroup(a);
+  const last = Math.max(count - 1, 1);
+  return (
+    <Animated.View
+      style={[styles.slot, {
+        zIndex: slot,
+        elevation: slot + 1,
+        transform: [
+          { translateY: v.interpolate({ inputRange: [0, last], outputRange: [0, last * PEEK_H] }) },
+          // a little narrower the further back it sits, for depth
+          { scaleX: v.interpolate({ inputRange: [0, last], outputRange: [1 - last * 0.025, 1] }) },
+        ],
+      }]}
+    >
+      <PressableScale
+        onPress={onPress}
+        hapticKind={isFront ? 'light' : null}
+        scaleTo={isFront ? 0.97 : 0.99}
+        tilt={isFront ? 7 : 0}
+        accessibilityRole="button"
+        accessibilityLabel={`${a.name}, ${moneyText(balance, currency, hidden)}${isFront ? '' : ', bring to front'}`}
+        style={styles.card}
+      >
+        <LinearGradient colors={brand.gradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
+        {/* sheen along the top edge so stacked cards read as separate layers */}
+        <View style={styles.topSheen} />
+        {isFront && (
+          <View style={styles.bigGlyph} pointerEvents="none">
+            <AccountGlyph group={group} color="rgba(255,255,255,0.10)" size={130} />
+          </View>
+        )}
+        <View style={styles.headRow}>
+          <View style={styles.glyphChip}>
+            <AccountGlyph group={group} color="#fff" size={17} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.name} numberOfLines={1}>{a.name}</Text>
+            {isFront && <Text style={styles.type}>{GROUP_LABELS[group]}</Text>}
+          </View>
+          {!isFront && <Text style={styles.peekBal} numberOfLines={1}>{moneyText(balance, currency, hidden)}</Text>}
+        </View>
+        {isFront && (
+          <View style={styles.footRow}>
+            <Text style={styles.frontBal} numberOfLines={1} adjustsFontSizeToFit>{moneyText(balance, currency, hidden)}</Text>
+            <View style={styles.openHint}>
+              <Text style={styles.openHintText}>Open</Text>
+              <Svg width={12} height={12} viewBox="0 0 24 24" fill="none">
+                <Path d="M9 6l6 6-6 6" stroke="#fff" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" />
+              </Svg>
+            </View>
+          </View>
+        )}
+      </PressableScale>
+    </Animated.View>
+  );
+}
+
 const styles = StyleSheet.create({
+  slot: { position: 'absolute', top: 0, left: 0, right: 0, height: FRONT_H },
   card: {
-    borderRadius: 22, overflow: 'hidden', paddingHorizontal: 18, paddingTop: 14, paddingBottom: 16,
+    flex: 1, borderRadius: 22, overflow: 'hidden', paddingHorizontal: 18, paddingTop: 14, paddingBottom: 16,
     borderWidth: 1, borderColor: 'rgba(255,255,255,0.14)',
     shadowColor: '#000', shadowOpacity: 0.35, shadowRadius: 12, shadowOffset: { width: 0, height: -4 }, elevation: 6,
   },
