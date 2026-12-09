@@ -62,20 +62,67 @@ function addMonthsClamped(d: Date, n: number): Date {
   return target;
 }
 
+export type CustomUnit = 'days' | 'weeks' | 'months';
+
+/** The Repeat control's "Custom" option is stored as a self-describing string
+ * — "Every 10 days", "Every 2 weeks", "Every 3 months" — so every entity's
+ * existing `repeat`/`cycle` text column carries the interval with no schema
+ * change. Returns null for anything that isn't that shape (including a bare
+ * legacy 'Custom' saved before the interval input existed). */
+export function parseCustomRepeat(freq: string | undefined | null): { n: number; unit: CustomUnit } | null {
+  const m = (freq ?? '').trim().match(/^every\s+(\d+)\s+(day|week|month)s?$/i);
+  if (!m) return null;
+  const n = parseInt(m[1], 10);
+  if (!(n >= 1)) return null;
+  return { n, unit: (m[2].toLowerCase() + 's') as CustomUnit };
+}
+
+export function formatCustomRepeat(n: number, unit: CustomUnit): string {
+  const singular = unit.slice(0, -1);
+  return `Every ${n} ${n === 1 ? singular : unit}`;
+}
+
+/** True for a Custom interval (or the bare legacy 'Custom') — what the Repeat
+ * chip group highlights as its "Custom" chip. */
+export function isCustomRepeat(freq: string | undefined | null): boolean {
+  return freq === 'Custom' || !!parseCustomRepeat(freq);
+}
+
 /** The one function every recurring feature (Bills, Subscriptions, Recurring
  * Transactions, Recurring Shopping Lists) advances a date through — PRD §20
  * is explicit that they all share one Repeat control, so they share the one
- * implementation that acts on it. Returns null for 'One-time' and 'Custom':
- * One-time doesn't repeat by definition, and Custom has no "every N
- * days/weeks/months" input anywhere in the UI yet, so there's no interval to
- * advance by — both are treated as "doesn't auto-advance" until a Custom
- * interval field exists. */
+ * implementation that acts on it. Returns null for 'One-time' (doesn't
+ * repeat) and for a bare legacy 'Custom' with no interval. */
 export function nextOccurrence(d: Date, freq: string): Date | null {
   switch (freq) {
     case 'Weekly': return addDays(d, 7);
     case 'Bi-weekly': return addDays(d, 14);
     case 'Monthly': return addMonthsClamped(d, 1);
     case 'Yearly': return addMonthsClamped(d, 12);
-    default: return null;
+    default: {
+      const c = parseCustomRepeat(freq);
+      if (!c) return null;
+      if (c.unit === 'days') return addDays(d, c.n);
+      if (c.unit === 'weeks') return addDays(d, 7 * c.n);
+      return addMonthsClamped(d, c.n);
+    }
+  }
+}
+
+/** How many times per month a cycle bills, on average — turns a
+ * subscription's per-cycle amount into a monthly cost (Reports, §24). */
+export function monthlyFactor(freq: string): number {
+  switch (freq) {
+    case 'Weekly': return 52 / 12;
+    case 'Bi-weekly': return 26 / 12;
+    case 'Monthly': return 1;
+    case 'Yearly': return 1 / 12;
+    default: {
+      const c = parseCustomRepeat(freq);
+      if (!c) return 0;
+      if (c.unit === 'days') return 365 / 12 / c.n;
+      if (c.unit === 'weeks') return 52 / 12 / c.n;
+      return 1 / c.n;
+    }
   }
 }

@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { useStore } from '../store/useStore';
 import { colors, fonts, textAlpha } from '../theme';
-import { catById, dayFmt, fmtAbs, txSign } from '../store/helpers';
+import { catById, dayFmt, fmtAbs, txSign, txCategoryLabel } from '../store/helpers';
 import { SegmentedTabs, TextField, resolveColor, EmptyState, IconTile, PrimaryButton, SecondaryButton } from '../components/primitives';
 import { FadeIn } from '../components/motion';
 import type { Transaction } from '../store/types';
@@ -14,15 +14,18 @@ const FILTERS: { label: string; value: 'all' | 'expense' | 'income' | 'tagged' }
 
 export function ActivityScreen() {
   const s = useStore();
+  // Position in the ledger = insertion order, so within one day the most
+  // recently added entry sorts first.
+  const order = new Map(s.transactions.map((t, i) => [t.id, i]));
   let list = s.transactions.slice();
   if (s.txFilter === 'expense' || s.txFilter === 'income') list = list.filter((t) => t.type === s.txFilter);
   if (s.txFilter === 'tagged') list = list.filter((t) => t.tags.length > 0);
   if (s.tagFilter) list = list.filter((t) => t.tags.includes(s.tagFilter!));
   if (s.txSearch.trim()) {
     const q = s.txSearch.toLowerCase();
-    list = list.filter((t) => t.title.toLowerCase().includes(q) || catById(s, t.catId).name.toLowerCase().includes(q));
+    list = list.filter((t) => t.title.toLowerCase().includes(q) || txCategoryLabel(s, t).toLowerCase().includes(q) || (t.note ?? '').toLowerCase().includes(q));
   }
-  list.sort((a, b) => b.date.localeCompare(a.date));
+  list.sort((a, b) => b.date.localeCompare(a.date) || (order.get(b.id)! - order.get(a.id)!));
   const byDate: Record<string, Transaction[]> = {};
   list.forEach((t) => { (byDate[t.date] = byDate[t.date] || []).push(t); });
   const groups = Object.keys(byDate).sort((a, b) => b.localeCompare(a)).map((date) => {
@@ -65,8 +68,8 @@ export function ActivityScreen() {
                 <IconTile color={resolveColor(cat.color)} label={t.title.charAt(0).toUpperCase()} size={40} />
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={styles.rowTitle} numberOfLines={1}>{t.title}</Text>
-                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                    <Text style={styles.mutedTiny}>{cat.name}</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', paddingRight: 8 }}>
+                    <Text style={styles.mutedTiny} numberOfLines={1}>{txCategoryLabel(s, t)}{t.note ? ` · ${t.note}` : ''}</Text>
                     {!!t.tags[0] && (
                       <Pressable onPress={() => s.setTagFilter(t.tags[0])} hitSlop={6}>
                         <Text style={[styles.mutedTiny, styles.tagLink]}> · #{t.tags[0]}</Text>

@@ -68,8 +68,8 @@ function makeRepo<T extends { id: string }>(cfg: TableConfig) {
 }
 
 export const accountsRepo = makeRepo<Account>({
-  table: 'accounts', columns: ['id', 'name', 'type', 'includeInTotal', 'creditLimit'],
-  boolColumns: ['includeInTotal'],
+  table: 'accounts', columns: ['id', 'name', 'type', 'includeInTotal', 'creditLimit', 'archived'],
+  boolColumns: ['includeInTotal', 'archived'],
 });
 
 /** One-time read of the `balance` column — still in the `accounts` table
@@ -91,7 +91,8 @@ export async function readLegacyAccountBalances(): Promise<Record<string, number
 }
 
 export const categoriesRepo = makeRepo<Category>({
-  table: 'categories', columns: ['id', 'name', 'type', 'color'],
+  table: 'categories', columns: ['id', 'name', 'type', 'color', 'archived'],
+  boolColumns: ['archived'],
 });
 
 export const profilesRepo = makeRepo<Profile>({
@@ -103,7 +104,7 @@ export const peopleRepo = makeRepo<Person>({
 });
 
 export const debtsRepo = makeRepo<Debt>({
-  table: 'debts', columns: ['id', 'personId', 'direction', 'original', 'payments', 'reminderDate'],
+  table: 'debts', columns: ['id', 'personId', 'direction', 'original', 'payments', 'reminderDate', 'accountId'],
   jsonColumns: ['payments'],
 });
 
@@ -146,7 +147,7 @@ export const notesRepo = makeRepo<Note>({
 
 export const transactionsRepo = makeRepo<Transaction>({
   table: 'transactions',
-  columns: ['id', 'title', 'catId', 'accountId', 'type', 'amount', 'date', 'tags', 'profileId', 'receiptUri', 'transferDir'],
+  columns: ['id', 'title', 'catId', 'accountId', 'type', 'amount', 'date', 'tags', 'profileId', 'receiptUri', 'transferDir', 'note'],
   jsonColumns: ['tags'],
 });
 

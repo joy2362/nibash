@@ -2,7 +2,7 @@ import * as SQLite from 'expo-sqlite';
 
 export const db = SQLite.openDatabaseSync('nibash.db');
 
-const SCHEMA_VERSION = 5;
+const SCHEMA_VERSION = 6;
 
 const CREATE_TABLES = `
 CREATE TABLE IF NOT EXISTS accounts (
@@ -69,6 +69,10 @@ const ADD_COLUMNS: { table: string; column: string; ddl: string }[] = [
   { table: 'subscriptions', column: 'catId', ddl: 'ALTER TABLE subscriptions ADD COLUMN catId TEXT' },
   { table: 'subscriptions', column: 'accountId', ddl: 'ALTER TABLE subscriptions ADD COLUMN accountId TEXT' },
   { table: 'shopping_lists', column: 'nextDate', ddl: 'ALTER TABLE shopping_lists ADD COLUMN nextDate TEXT' },
+  { table: 'accounts', column: 'archived', ddl: 'ALTER TABLE accounts ADD COLUMN archived INTEGER' },
+  { table: 'categories', column: 'archived', ddl: 'ALTER TABLE categories ADD COLUMN archived INTEGER' },
+  { table: 'debts', column: 'accountId', ddl: 'ALTER TABLE debts ADD COLUMN accountId TEXT' },
+  { table: 'transactions', column: 'note', ddl: 'ALTER TABLE transactions ADD COLUMN note TEXT' },
 ];
 
 async function addColumnIfMissing(table: string, column: string, ddl: string) {

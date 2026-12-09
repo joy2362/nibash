@@ -4,7 +4,7 @@ import { useStore } from '../../store/useStore';
 import { colors, fonts, textAlpha, tint } from '../../theme';
 import { PressableScale } from '../../components/motion';
 import {
-  catById, accById, personById, debtRemaining, fmtAbs, dayFmt, accountBalances,
+  catById, accById, personById, debtRemaining, fmtAbs, dayFmt, accountBalances, activeAccounts, activeCategories, txCategoryLabel,
   expenseTotalFor, monthShort, txSign, dueRecurringTransactions, rangeTotals, rangeLabel,
   rangeOffsets, computePieFromTx, monthTx, type ReportRange,
 } from '../../store/helpers';
@@ -17,6 +17,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Path } from 'react-native-svg';
 import { gradients } from '../../theme';
 import { FadeIn } from '../../components/motion';
+import { monthlyFactor } from '../../store/recurrence';
 import { AccountIconTile, EyeToggle, GROUP_LABELS, GROUP_ORDER, accountGroup, moneyText } from '../../components/accounts';
 
 const MENU: { key: any; label: string }[] = [
@@ -40,8 +41,8 @@ export function MoreMenuScreen() {
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
   const previewFor = (key: string) => {
     switch (key) {
-      case 'moreAccounts': return plural(s.accounts.length, 'account');
-      case 'moreCategories': return `${s.categories.length} ${s.categories.length === 1 ? 'category' : 'categories'}`;
+      case 'moreAccounts': return plural(activeAccounts(s).length, 'account');
+      case 'moreCategories': return `${activeCategories(s).length} ${activeCategories(s).length === 1 ? 'category' : 'categories'}`;
       case 'moreProfiles': return plural(s.profiles.length, 'profile');
       case 'moreDebts': return plural(s.debts.length, 'debt');
       case 'moreBills': return `${s.bills.filter((b) => !b.paid).length} due`;
@@ -71,17 +72,17 @@ export function MoreMenuScreen() {
 export function AccountsScreen() {
   const s = useStore();
   const balances = accountBalances(s);
-  const counted = s.accounts.filter((a) => a.includeInTotal);
+  const counted = activeAccounts(s).filter((a) => a.includeInTotal);
   const total = counted.reduce((sum, a) => sum + (balances[a.id] ?? 0), 0);
   const groups = GROUP_ORDER
-    .map((g) => ({ g, items: s.accounts.filter((a) => accountGroup(a) === g) }))
+    .map((g) => ({ g, items: activeAccounts(s).filter((a) => accountGroup(a) === g) }))
     .filter((x) => x.items.length > 0);
   const kinds = groups.map((x) => GROUP_LABELS[x.g].toLowerCase());
   const kindsText = kinds.length <= 1 ? (kinds[0] ?? '') : `${kinds.slice(0, -1).join(', ')} & ${kinds[kinds.length - 1]}`;
   return (
     <Screen>
       <Header title="Accounts" onBack={s.backToMore} right={<AddBtn label="+ Add" onPress={s.openAddAccount} />} />
-      {s.accounts.length > 0 && (
+      {activeAccounts(s).length > 0 && (
         <FadeIn>
           <LinearGradient colors={gradients.hero} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.accTotalCard}>
             <View style={styles.accTotalOrb} />
@@ -91,8 +92,8 @@ export function AccountsScreen() {
             </View>
             <Text style={styles.accTotalValue} numberOfLines={1} adjustsFontSizeToFit>{moneyText(total, s.currency, s.hideBalances)}</Text>
             <Text style={styles.accTotalSub}>
-              {s.accounts.length} account{s.accounts.length === 1 ? '' : 's'} · {kindsText}
-              {counted.length < s.accounts.length ? ` · ${s.accounts.length - counted.length} excluded from total` : ''}
+              {activeAccounts(s).length} account{activeAccounts(s).length === 1 ? '' : 's'} · {kindsText}
+              {counted.length < activeAccounts(s).length ? ` · ${activeAccounts(s).length - counted.length} excluded from total` : ''}
             </Text>
           </LinearGradient>
         </FadeIn>
@@ -126,7 +127,7 @@ export function AccountsScreen() {
           </FadeIn>
         );
       })}
-      {s.accounts.length === 0 && (
+      {activeAccounts(s).length === 0 && (
         <EmptyState
           iconName="wallet"
           title="No accounts yet"
@@ -163,7 +164,7 @@ export function AccountDetailScreen() {
             <View style={[styles.txAvatar, { backgroundColor: resolveColor(cat.color) }]}><Text style={styles.txAvatarText}>{t.title.charAt(0).toUpperCase()}</Text></View>
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={styles.rowText}>{t.title}</Text>
-              <Text style={styles.mutedTiny}>{cat.name} · {t.date}</Text>
+              <Text style={styles.mutedTiny}>{txCategoryLabel(s, t)} · {dayFmt(t.date)}</Text>
             </View>
             <Text style={{ fontFamily: fonts.bodyMedium, fontSize: 14, color: sign > 0 ? colors.income : colors.expense }}>
               {(sign > 0 ? '+' : '−') + s.currency + fmtAbs(t.amount)}
@@ -182,7 +183,7 @@ export function AccountDetailScreen() {
 
 export function CategoriesScreen() {
   const s = useStore();
-  const cats = s.categories.filter((c) => c.type === s.catTab);
+  const cats = activeCategories(s, s.catTab);
   return (
     <Screen>
       <Header title="Categories" onBack={s.backToMore} />
@@ -422,7 +423,7 @@ export function BillsScreen() {
 
 export function SubscriptionsScreen() {
   const s = useStore();
-  const monthly = s.subscriptions.reduce((sum, sub) => sum + (sub.cycle === 'Yearly' ? sub.amount / 12 : sub.amount), 0);
+  const monthly = s.subscriptions.reduce((sum, sub) => sum + sub.amount * monthlyFactor(sub.cycle), 0);
   return (
     <Screen>
       <Header title="Subscriptions" onBack={s.backToMore} right={<AddBtn label="+ Add" onPress={s.openAddSubscription} />} />
@@ -525,13 +526,23 @@ export function ReportsScreen() {
   const totals = rangeTotals(s, range, off);
   const savings = totals.income - totals.expense;
   const prevRangeSpan = rangeOffsets(range, off).length;
-  const prevExpense = (range === 'month' ? expenseTotalFor(s, off - 1) : rangeTotals(s, range, off - prevRangeSpan).expense) || 1;
-  const expenseDeltaPct = Math.round(((totals.expense - prevExpense) / prevExpense) * 100);
+  const prevExpense = range === 'month' ? expenseTotalFor(s, off - 1) : rangeTotals(s, range, off - prevRangeSpan).expense;
+  const expenseDeltaPct = prevExpense > 0 ? Math.round(((totals.expense - prevExpense) / prevExpense) * 100) : 0;
   const periodPhrase = range === 'month' ? 'this month than last month' : 'this period than the previous one';
-  const subsMonthly = s.subscriptions.reduce((sum, sub) => sum + (sub.cycle === 'Yearly' ? sub.amount / 12 : sub.amount), 0);
+  const prevPhrase = range === 'month' ? 'last month' : 'the previous period';
+  // With nothing spent in the previous period a percentage change is
+  // meaningless (it used to divide by 1 and print e.g. "99900% more").
+  const spendInsight = prevExpense === 0
+    ? (totals.expense === 0
+      ? `💡 No spending recorded in this period or ${prevPhrase}.`
+      : `💡 No spending recorded ${prevPhrase}, so there's nothing to compare against yet.`)
+    : expenseDeltaPct === 0
+      ? `💡 You spent about the same ${periodPhrase}.`
+      : (expenseDeltaPct > 0 ? `💡 You spent ${expenseDeltaPct}% more ` : `💡 You spent ${Math.abs(expenseDeltaPct)}% less `) + periodPhrase + '.';
+  const subsMonthly = s.subscriptions.reduce((sum, sub) => sum + sub.amount * monthlyFactor(sub.cycle), 0);
   const insights = [
-    (expenseDeltaPct >= 0 ? `💡 You spent ${expenseDeltaPct}% more ` : `💡 You spent ${Math.abs(expenseDeltaPct)}% less `) + periodPhrase + '.',
-    `🔔 ${s.subscriptions.length} active subscriptions costing ${s.currency}${fmtAbs(subsMonthly)}/month.`,
+    spendInsight,
+    `🔔 ${s.subscriptions.length} active subscription${s.subscriptions.length === 1 ? '' : 's'} costing about ${s.currency}${fmtAbs(subsMonthly)}/month.`,
   ];
   const rangeTx = rangeOffsets(range, off).flatMap((o) => monthTx(s, o)).filter((t) => t.type === 'expense');
   const pieLegend = computePieFromTx(s, rangeTx);
@@ -554,7 +565,10 @@ export function ReportsScreen() {
       <View style={styles.summaryGrid}>
         <View><Text style={styles.mutedTiny}>Income</Text><Text style={[styles.summaryValue, { color: colors.income }]}>{s.currency}{fmtAbs(totals.income)}</Text></View>
         <View><Text style={styles.mutedTiny}>Expense</Text><Text style={styles.summaryValue}>{s.currency}{fmtAbs(totals.expense)}</Text></View>
-        <View><Text style={styles.mutedTiny}>Saved</Text><Text style={styles.summaryValue}>{s.currency}{fmtAbs(savings)}</Text></View>
+        <View>
+          <Text style={styles.mutedTiny}>{savings >= 0 ? 'Saved' : 'Overspent'}</Text>
+          <Text style={[styles.summaryValue, { color: savings >= 0 ? colors.income : colors.expense }]}>{savings >= 0 ? '' : '−'}{s.currency}{fmtAbs(savings)}</Text>
+        </View>
       </View>
       <Text style={[styles.cardTitle, { marginBottom: 10 }]}>Insights</Text>
       <View style={{ gap: 8, marginBottom: 20 }}>

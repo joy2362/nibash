@@ -7,6 +7,7 @@ import DateTimePicker from '@react-native-community/datetimepicker';
 import Svg, { Path, Circle } from 'react-native-svg';
 import { colors, fonts, radius, textAlpha, shadow, tint, gradients } from '../theme';
 import { PressableScale, haptic, useAnimatedValue } from './motion';
+import { parseCustomRepeat, isCustomRepeat, formatCustomRepeat, type CustomUnit } from '../store/recurrence';
 
 export function resolveColor(key: string | undefined): string {
   if (!key) return colors.neutral500;
@@ -269,6 +270,56 @@ export function ChipGroup<T extends string>({
   );
 }
 
+const REPEAT_CHOICES = ['One-time', 'Weekly', 'Bi-weekly', 'Monthly', 'Yearly', 'Custom'];
+const CUSTOM_UNITS: { label: string; value: CustomUnit }[] = [
+  { label: 'Days', value: 'days' }, { label: 'Weeks', value: 'weeks' }, { label: 'Months', value: 'months' },
+];
+
+/** The one shared Repeat control (PRD §20 / principle 5) — Bills,
+ * Subscriptions, Recurring Transactions and Shopping Lists all render this,
+ * same options in the same order. Picking "Custom" reveals an "Every N
+ * days/weeks/months" input; the value is stored as that readable string
+ * (see `recurrence.ts`'s `parseCustomRepeat`). */
+export function RepeatField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const custom = parseCustomRepeat(value);
+  const isCustom = isCustomRepeat(value);
+  const [nText, setNText] = React.useState(custom ? String(custom.n) : '2');
+  const unit: CustomUnit = custom?.unit ?? 'weeks';
+  const commit = (text: string, u: CustomUnit) => {
+    setNText(text);
+    const n = parseInt(text, 10);
+    // Keep the last valid interval while the field is briefly empty mid-edit.
+    if (n >= 1) onChange(formatCustomRepeat(Math.min(n, 999), u));
+  };
+  return (
+    <View>
+      <ChipGroup
+        options={REPEAT_CHOICES.map((r) => ({ label: r, value: r }))}
+        value={isCustom ? 'Custom' : value}
+        onChange={(v) => {
+          if (v === 'Custom') { if (!custom) onChange(formatCustomRepeat(parseInt(nText, 10) || 2, unit)); }
+          else onChange(v);
+        }}
+      />
+      {isCustom && (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12 }}>
+          <Text style={{ color: textAlpha(0.7), fontSize: 13 }}>Every</Text>
+          <TextInput
+            value={nText}
+            onChangeText={(t) => commit(t.replace(/[^0-9]/g, ''), unit)}
+            keyboardType="number-pad"
+            maxLength={3}
+            style={[styles.input, { width: 64, textAlign: 'center', paddingVertical: 8 }]}
+          />
+          <View style={{ flex: 1 }}>
+            <ChipGroup options={CUSTOM_UNITS} value={unit} onChange={(u) => commit(nText, u)} />
+          </View>
+        </View>
+      )}
+    </View>
+  );
+}
+
 /** Animated progress bar; turns red automatically once over 100%. */
 export function ProgressBar({ pct, color = colors.accent400 }: { pct: number; color?: string }) {
   const clamped = Math.max(0, Math.min(100, pct));
@@ -384,19 +435,38 @@ function localDateToIso(d: Date): string {
  * iOS (which has no built-in dismiss, hence the "Done" button below it).
  * `value`/`onChange` are a real `YYYY-MM-DD` string, matching how the date is
  * actually stored — this component never deals in free text. */
-export function DateField({ label, value, onChange }: { label?: string; value: string; onChange: (iso: string) => void }) {
+export function DateField({
+  label, value, onChange, optional, placeholder = 'Not set',
+}: { label?: string; value: string; onChange: (iso: string) => void; optional?: boolean; placeholder?: string }) {
   const [open, setOpen] = React.useState(false);
+  const isSet = /^\d{4}-\d{2}-\d{2}$/.test(value);
   const date = isoToLocalDate(value);
   const display = `${date.getDate()} ${DATE_MONTHS_SHORT[date.getMonth()]} ${date.getFullYear()}`;
+  const empty = optional && !isSet;
 
   return (
     <View style={{ marginBottom: 16 }}>
       {label ? <Text style={styles.fieldLabel}>{label}</Text> : null}
-      <Pressable onPress={() => setOpen(true)} style={[styles.input, { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }]}>
-        <Text style={{ fontSize: 14.5, color: colors.text }}>{display}</Text>
+      <Pressable
+        onPress={() => {
+          // An optional field opening empty commits today straight away —
+          // the iOS spinner only fires onChange on an actual scroll, so
+          // otherwise "open, Done" would leave it unset.
+          if (empty) onChange(localDateToIso(date));
+          setOpen(true);
+        }}
+        style={[styles.input, { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }]}
+      >
+        <Text style={{ fontSize: 14.5, color: empty ? textAlpha(0.32) : colors.text }}>{empty ? placeholder : display}</Text>
+        {optional && isSet && !open ? (
+          <Pressable onPress={() => onChange('')} hitSlop={10}>
+            <Text style={{ color: textAlpha(0.55), fontSize: 12.5 }}>Clear</Text>
+          </Pressable>
+        ) : (
         <Svg width={16} height={16} viewBox="0 0 24 24" fill="none">
           <Path d="M7 3v3M17 3v3M4 9h16M5 5h14a1 1 0 011 1v13a1 1 0 01-1 1H5a1 1 0 01-1-1V6a1 1 0 011-1z" stroke={colors.accent} strokeWidth={1.6} strokeLinecap="round" />
         </Svg>
+        )}
       </Pressable>
       {open && (
         <View style={{ marginTop: 8 }}>

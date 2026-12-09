@@ -67,6 +67,32 @@ export function accById(state: AppState, id: string | null): Account {
   return state.accounts.find((a) => a.id === id) || { id: '', name: '—', type: 'Other', includeInTotal: false };
 }
 
+/** Accounts/categories that haven't been archived (soft-deleted, principle
+ * 4) — what every picker, list and total should use. `accById`/`catById`
+ * still resolve archived ones so old history keeps its labels. */
+export function activeAccounts(state: Pick<AppState, 'accounts'>): Account[] {
+  return state.accounts.filter((a) => !a.archived);
+}
+
+export function activeCategories(state: Pick<AppState, 'categories'>, type?: Category['type']): Category[] {
+  return state.categories.filter((c) => !c.archived && (!type || c.type === type));
+}
+
+/** Subtitle label for a transaction's category — "Uncategorized" for an
+ * income/expense saved without one, the type name for rows that never
+ * carry a category (transfers, savings moves, debts, opening balances). */
+export function txCategoryLabel(state: AppState, t: Transaction): string {
+  if (t.catId) return catById(state, t.catId).name;
+  switch (t.type) {
+    case 'income': case 'expense': return 'Uncategorized';
+    case 'transfer': return 'Transfer';
+    case 'savings_contribution': case 'savings_withdrawal': return 'Savings';
+    case 'opening_balance': return 'Opening balance';
+    case 'debt_lend': case 'debt_borrow': case 'debt_payment': return 'Debt';
+    default: return '—';
+  }
+}
+
 export function personById(state: AppState, id: string | null): Person {
   return state.people.find((p) => p.id === id) || { id: '', name: '—', phone: '', note: '' };
 }
@@ -105,7 +131,7 @@ export function dueRecurringTransactions(state: AppState): RecurringTransaction[
  * fallback just keeps this total sane if one eventually shows up unhandled. */
 export function txSign(t: Transaction): 1 | -1 {
   if (t.type === 'income' || t.type === 'savings_withdrawal' || t.type === 'debt_borrow' || t.type === 'refund' || t.type === 'opening_balance') return 1;
-  if (t.type === 'transfer') return t.transferDir === 'in' ? 1 : -1;
+  if (t.type === 'transfer' || t.type === 'debt_payment') return t.transferDir === 'in' ? 1 : -1;
   return -1;
 }
 
@@ -174,7 +200,7 @@ export function computePieFromTx(state: AppState, expenseTx: Transaction[]) {
     const cat = catById(state, r.id);
     const pct = Math.round((r.amount / sum) * 100);
     acc += pct;
-    return { name: cat.name, color: cat.color, pct };
+    return { name: r.id ? cat.name : 'Uncategorized', color: cat.color, pct };
   });
   return legend;
 }

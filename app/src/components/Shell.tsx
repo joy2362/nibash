@@ -234,3 +234,42 @@ const styles = StyleSheet.create({
   fabTileIcon: { width: 54, height: 54, borderRadius: 18, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   fabTileLabel: { color: colors.text, fontSize: 12.5, fontFamily: fonts.bodyMedium },
 });
+
+const UNDO_MS = 5000;
+
+/** "Transaction deleted · Undo" — shown for a few seconds after a
+ * transaction is deleted (see the store's `deleteTransaction`/`undoDelete`).
+ * Sits just above the bottom nav. */
+export function UndoSnackbar() {
+  const undoTx = useStore((s) => s.undoTx);
+  const undoDelete = useStore((s) => s.undoDelete);
+  const dismissUndo = useStore((s) => s.dismissUndo);
+  const insets = useSafeAreaInsets();
+  React.useEffect(() => {
+    if (!undoTx) return;
+    const t = setTimeout(dismissUndo, UNDO_MS);
+    return () => clearTimeout(t);
+  }, [undoTx, dismissUndo]);
+  if (!undoTx) return null;
+  return (
+    <View style={[undoStyles.wrap, { bottom: Math.max(insets.bottom, 12) + 84 }]} pointerEvents="box-none">
+      <View style={undoStyles.bar}>
+        <Text style={undoStyles.text} numberOfLines={1}>Deleted “{undoTx.title}”</Text>
+        <Pressable onPress={() => { haptic('light'); undoDelete(); }} hitSlop={10}>
+          <Text style={undoStyles.action}>Undo</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+const undoStyles = StyleSheet.create({
+  wrap: { position: 'absolute', left: 16, right: 16, alignItems: 'center', zIndex: 8 },
+  bar: {
+    flexDirection: 'row', alignItems: 'center', gap: 16, alignSelf: 'stretch',
+    backgroundColor: colors.surface3, borderWidth: 1, borderColor: colors.hairline, borderRadius: 14,
+    paddingVertical: 12, paddingHorizontal: 16,
+  },
+  text: { flex: 1, color: colors.text, fontSize: 13.5 },
+  action: { color: colors.accent, fontFamily: fonts.bodyMedium, fontSize: 14 },
+});

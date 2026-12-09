@@ -105,7 +105,13 @@ export async function hydrateStore(): Promise<boolean> {
     await persistAll(useStore.getState());
   } else {
     const alreadyMigrated = !!(settings as (Partial<AppState> | null))?.ledgerBalancesMigrated;
-    const finalTransactions = alreadyMigrated ? transactions : await migrateLedgerBalances(accounts, transactions);
+    const ledgerTransactions = alreadyMigrated ? transactions : await migrateLedgerBalances(accounts, transactions);
+    // Older builds saved new expenses/income with no profile (the form's
+    // "Me" chip started unselected) — treat those as Me, the documented
+    // default, so per-profile totals include them.
+    const finalTransactions = ledgerTransactions.some((t) => !t.profileId)
+      ? ledgerTransactions.map((t) => (t.profileId ? t : { ...t, profileId: 'me' }))
+      : ledgerTransactions;
     useStore.setState({
       accounts, categories, profiles, people, debts, bills, subscriptions, recurringTransactions, goals, budgets,
       budgetOverrides, shoppingLists, shoppingTemplates, notesList: notesList, transactions: finalTransactions,

@@ -34,6 +34,9 @@ let configured = false;
  * Returns null for "Soon" / empty / unparseable. */
 export function parseReminderDate(text: string | undefined | null, from = today()): Date | null {
   if (!text) return null;
+  // Debt reminders are picked with the date picker now (`YYYY-MM-DD`); the
+  // free-text branch below still handles older installs' "20 Aug" values.
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text.trim())) return dateAtNotifyHour(text.trim());
   const m = text.trim().toLowerCase().match(/(\d{1,2})\s+([a-z]{3,})\.?(?:\s+(\d{4}))?/);
   if (!m) return null;
   const day = parseInt(m[1], 10);

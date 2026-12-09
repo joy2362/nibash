@@ -6,13 +6,14 @@ import Svg, { Path } from 'react-native-svg';
 import { colors, fonts, textAlpha, tint, gradients } from '../theme';
 import { FadeIn, PressableScale, Tilt3D, Float, CountUp, useAnimatedValue } from '../components/motion';
 import {
-  monthLabel, monthShort, monthKey, monthTotals, fmtAbs, fmtSigned, dayFmt, computePie, catById, txSign, accountBalances,
+  monthLabel, monthShort, monthKey, monthTotals, fmtAbs, fmtSigned, dayFmt, computePie, catById, txSign, accountBalances, activeAccounts, txCategoryLabel,
 } from '../store/helpers';
 import { today, toDateStr } from '../store/now';
 import { Card, ChevronLeft, ChevronRight, ProgressBar, resolveColor, SearchIcon, IconTile, EmptyState } from '../components/primitives';
 import { Sparkline, Donut } from '../components/charts';
 import { WalletStack, EyeToggle, moneyText, MASK } from '../components/accounts';
 import type { Transaction } from '../store/types';
+import { monthlyFactor } from '../store/recurrence';
 
 function txView(state: ReturnType<typeof useStore.getState>, t: Transaction) {
   const cat = catById(state, t.catId);
@@ -20,7 +21,7 @@ function txView(state: ReturnType<typeof useStore.getState>, t: Transaction) {
     id: t.id,
     type: t.type,
     title: t.title,
-    category: cat.name,
+    category: txCategoryLabel(state, t),
     color: cat.color,
     initial: t.title.charAt(0).toUpperCase(),
     date: dayFmt(t.date),
@@ -36,9 +37,15 @@ export function HomeScreen() {
   const prevTotals = monthTotals(s, off - 1);
   const netThis = totals.income - totals.expense;
   const netPrev = prevTotals.income - prevTotals.expense;
-  const pct = netPrev !== 0 ? Math.round(((netThis - netPrev) / Math.abs(netPrev)) * 100) : 0;
+  // Direction comes from the actual change, not the percentage — with no
+  // net last month a % is meaningless, so show the amount instead.
+  const netDiff = netThis - netPrev;
+  const netUp = netDiff >= 0;
+  const netDeltaText = netPrev !== 0
+    ? `${Math.abs(Math.round((netDiff / Math.abs(netPrev)) * 100))}%`
+    : `${s.currency}${fmtAbs(netDiff)}`;
   const balances = accountBalances(s);
-  const totalBalance = s.accounts.filter((a) => a.includeInTotal).reduce((sum, a) => sum + (balances[a.id] ?? 0), 0);
+  const totalBalance = activeAccounts(s).filter((a) => a.includeInTotal).reduce((sum, a) => sum + (balances[a.id] ?? 0), 0);
 
   const budgetRows = s.budgets.map((b) => {
     const spent = s.transactions.filter((t) => t.type === 'expense' && t.catId === b.catId && t.date.slice(0, 7) === monthKey(off)).reduce((sum, t) => sum + t.amount, 0);
@@ -53,7 +60,7 @@ export function HomeScreen() {
   const topList = s.shoppingLists[0];
   const topChecked = topList ? topList.items.filter((i) => i.checked).length : 0;
   const topGoal = s.goals[0];
-  const subsMonthly = s.subscriptions.reduce((sum, sub) => sum + (sub.cycle === 'Yearly' ? sub.amount / 12 : sub.amount), 0);
+  const subsMonthly = s.subscriptions.reduce((sum, sub) => sum + sub.amount * monthlyFactor(sub.cycle), 0);
   const profileRows = s.profiles.map((p) => ({
     name: p.name,
     amountFormatted: fmtAbs(s.transactions.filter((t) => t.type === 'expense' && t.profileId === p.id && t.date.slice(0, 7) === monthKey(off)).reduce((sum, t) => sum + t.amount, 0)),
@@ -142,9 +149,9 @@ export function HomeScreen() {
               <Text style={styles.balanceCurrency}>{s.currency}</Text>
               {s.hideBalances ? MASK : <CountUp value={totalBalance} format={fmtSigned} />}
             </Text>
-            <View style={[styles.deltaChip, { backgroundColor: pct >= 0 ? tint(colors.income, 0.18) : tint(colors.expense, 0.18) }]}>
-              <Text style={[styles.deltaText, { color: pct >= 0 ? '#8fe0a4' : '#ffa59a' }]}>
-                {pct >= 0 ? '▲' : '▼'} {Math.abs(pct)}% net vs. {monthShort(off - 1)}
+            <View style={[styles.deltaChip, { backgroundColor: netUp ? tint(colors.income, 0.18) : tint(colors.expense, 0.18) }]}>
+              <Text style={[styles.deltaText, { color: netUp ? '#8fe0a4' : '#ffa59a' }]}>
+                {netUp ? '▲' : '▼'} {netDeltaText} net vs. {monthShort(off - 1)}
               </Text>
             </View>
             {s.widgets.incomeExpense && (
@@ -191,7 +198,7 @@ export function HomeScreen() {
         </View>
       </FadeIn>
 
-      {s.accounts.length > 0 && (
+      {activeAccounts(s).length > 0 && (
         <FadeIn delay={next()}>
           <View style={styles.sectionHead}>
             <Text style={styles.sectionTitle}>Accounts</Text>
@@ -199,7 +206,7 @@ export function HomeScreen() {
           </View>
           <View style={{ marginBottom: 24 }}>
             <WalletStack
-              accounts={s.accounts}
+              accounts={activeAccounts(s)}
               balances={balances}
               currency={s.currency}
               hidden={s.hideBalances}

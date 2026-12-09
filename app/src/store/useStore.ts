@@ -1,15 +1,18 @@
 import { create } from 'zustand';
 import type {
-  AppState, FormState, ModalKind, DashKey, Account, Category, Profile, Person,
+  AppState, FormState, ModalKind, DashKey, Account, Category, Profile, Person, Transaction,
 } from './types';
 import {
   seedAccounts, seedCategories, seedProfiles, seedPeople, seedDebts, buildSeedBills,
   buildSeedSubscriptions, buildSeedRecurring, seedGoals, seedBudgets, seedShoppingLists, seedShoppingTemplates,
   seedNotes, buildSeedTransactions, seedWidgets,
 } from './seed';
-import { accById, catById, dayFmt, monthKey, personById, namesAreSimilar } from './helpers';
+import {
+  accById, catById, dayFmt, monthKey, personById, namesAreSimilar, activeAccounts, activeCategories,
+  accountBalances, debtRemaining, fmtAbs,
+} from './helpers';
 import { todayStr, today, toDateStr, fromDateStr, tryFromDateStr } from './now';
-import { nextOccurrence, parseShortDate, formatShortDate } from './recurrence';
+import { nextOccurrence, parseShortDate } from './recurrence';
 import {
   hasPinSet, setPin, verifyPin, generateRecoveryKey, setRecoveryKeyHash, verifyRecoveryKeyMatch,
 } from '../security/pin';
@@ -47,19 +50,48 @@ function parseAlertPct(v: string): number | undefined {
   return Number.isFinite(n) && n > 0 ? n : undefined;
 }
 
+/** The account a form should preselect: `preferred` if it's still active
+ * (not archived), else the first active account. */
+function pickAccount(state: AppState, preferred?: string | null): string | null {
+  const accs = activeAccounts(state);
+  return (preferred && accs.some((a) => a.id === preferred) ? preferred : accs[0]?.id) ?? null;
+}
+
+/** Default date for a new entry: today, or the 1st of the month being viewed
+ * when the user has navigated to a past/future month. */
+function defaultTxDate(state: AppState): string {
+  return state.monthOffset === 0 ? todayStr() : monthKey(state.monthOffset) + '-01';
+}
+
+function defaultProfileId(state: AppState): string | null {
+  return state.profiles.find((p) => p.id === 'me')?.id ?? state.profiles[0]?.id ?? null;
+}
+
+/** Legacy free-text goal dates ("Dec 2026") -> `YYYY-MM-DD`, else ''. */
+function goalDateToIso(text: string): string {
+  if (!text) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text;
+  const d = parseShortDate(/^\d/.test(text.trim()) ? text : `1 ${text}`, today());
+  return d ? toDateStr(d) : '';
+}
+
+const ENTER_AMOUNT = 'Enter an amount greater than 0.';
+
 function resetForm(state: AppState): FormState {
+  const accs = activeAccounts(state);
   return {
     fAmount: '', fTitle: '', fTags: '', fQty: '', fPhone: '',
-    fCatId: null, fAccId: state.accounts[0]?.id ?? null, fProfileId: null,
+    fCatId: null, fAccId: accs[0]?.id ?? null, fProfileId: defaultProfileId(state),
     fDebtDirection: 'owe', fDebtPersonId: null,
-    fTransferFrom: state.accounts[0]?.id ?? null,
-    fTransferTo: state.accounts[1]?.id ?? state.accounts[0]?.id ?? null,
+    fTransferFrom: accs[0]?.id ?? null,
+    fTransferTo: accs[1]?.id ?? accs[0]?.id ?? null,
     fShoppingListId: state.shoppingLists[0]?.id ?? null,
     fAccountType: 'Bank', fAccountIncludeTotal: true, fAccountCreditLimit: '',
     fCategoryType: 'expense', fRelationship: 'Friend', fRepeat: 'Monthly', fAlertPct: '80%',
     fBudgetCatId: null, fRecurringType: 'expense',
     fBillAmountVaries: false, fBillReminder: '3 days before', fDueDate: todayStr(),
     fDebtReminderDate: '', fReceiptUri: '', fApplyScope: 'going', formError: '',
+    fTxDate: defaultTxDate(state), fNote: '', fDebtAccId: '', fOverdraftAck: '',
   };
 }
 
@@ -185,6 +217,9 @@ interface Actions {
 
   saveTransaction: () => void;
   deleteTransaction: () => void;
+  undoDelete: () => void;
+  dismissUndo: () => void;
+  quickAddCategory: (name: string) => void;
 
   toggleWidget: (key: keyof AppState['widgets']) => void;
   togglePinLock: () => Promise<void>;
@@ -247,6 +282,7 @@ const initialState: AppState = {
   fBudgetCatId: null, fRecurringType: 'expense',
   fBillAmountVaries: false, fBillReminder: '3 days before', fDueDate: '', fDebtReminderDate: '', fReceiptUri: '',
   fApplyScope: 'going', formError: '',
+  fTxDate: '', fNote: '', fDebtAccId: '', fOverdraftAck: '', undoTx: null,
   txFilter: 'all', txSearch: '', searchQuery: '', tagFilter: null,
   plansTab: 'lists', activeListId: null, catTab: 'expense', debtsTab: 'debts',
   activeDebtId: null, activePersonId: null, activeAccountId: null, calSelectedDate: null,
@@ -417,7 +453,7 @@ export const useStore = create<Store>((set, get) => ({
     const s = get();
     if (id) {
       const t = s.transactions.find((x) => x.id === id)!;
-      set({ ...resetForm(s), modal: type, modalMode: 'edit', editId: id, fAmount: String(t.amount), fTitle: t.title, fCatId: t.catId, fAccId: t.accountId, fTags: t.tags.join(', '), fProfileId: t.profileId, fReceiptUri: t.receiptUri ?? '' });
+      set({ ...resetForm(s), modal: type, modalMode: 'edit', editId: id, fAmount: String(t.amount), fTitle: t.title, fCatId: t.catId, fAccId: t.accountId, fTags: t.tags.join(', '), fProfileId: t.profileId || defaultProfileId(s), fReceiptUri: t.receiptUri ?? '', fTxDate: t.date, fNote: t.note ?? '' });
     } else {
       set({ ...resetForm(s), modal: type, modalMode: 'add', editId: null });
     }
@@ -481,16 +517,35 @@ export const useStore = create<Store>((set, get) => ({
     const a = accById(s, s.activeAccountId);
     set({ ...resetForm(s), modal: 'account', modalMode: 'edit', editId: a.id, fTitle: a.name, fAccountType: a.type, fAccountIncludeTotal: a.includeInTotal, fAccountCreditLimit: a.creditLimit ? String(a.creditLimit) : '' });
   },
+  // Soft delete (principle 4): the account is archived, not removed, so old
+  // history still resolves its name and Backup/Restore can bring it back.
+  // Everything that would keep *using* it (transactions, bills,
+  // subscriptions, recurring items, debts) moves to the chosen account.
   deleteAccount: () => {
     const s = get();
     const a = accById(s, s.editId);
     const count = s.transactions.filter((t) => t.accountId === a.id).length;
-    const others = s.accounts.filter((x) => x.id !== a.id);
-    const reassign = count > 0 && others.length > 0 ? others.map((o) => ({ id: o.id, label: o.name })) : null;
-    get().askDelete(`Delete "${a.name}"?`, `${count} transaction(s) reference this account${reassign ? '. Choose an account to move them to.' : '.'}`, reassign, (targetId) => {
+    const refs = s.bills.filter((b) => b.accountId === a.id).length
+      + s.subscriptions.filter((x) => x.accountId === a.id).length
+      + s.recurringTransactions.filter((r) => r.accountId === a.id).length;
+    const others = activeAccounts(s).filter((x) => x.id !== a.id);
+    const reassign = (count > 0 || refs > 0) && others.length > 0 ? others.map((o) => ({ id: o.id, label: o.name })) : null;
+    const used = [count > 0 ? `${count} transaction${count === 1 ? '' : 's'}` : '', refs > 0 ? `${refs} bill/subscription/recurring item${refs === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and ');
+    const message = !used
+      ? 'Nothing uses this account yet. It will be removed from your lists.'
+      : reassign
+        ? `${used} use this account. Choose an account to move them to.`
+        : `${used} use this account. They'll stay in your history, but the account will be hidden and no longer counted in your total.`;
+    get().askDelete(`Delete "${a.name}"?`, message, reassign, (targetId) => {
+      const move = <T extends { accountId?: string }>(x: T): T => (targetId && x.accountId === a.id ? { ...x, accountId: targetId } : x);
       set((st) => ({
-        transactions: targetId ? st.transactions.map((t) => (t.accountId === a.id ? { ...t, accountId: targetId } : t)) : st.transactions,
-        accounts: st.accounts.filter((x) => x.id !== a.id), modal: null, dash: 'moreAccounts',
+        transactions: targetId ? st.transactions.map(move) : st.transactions,
+        bills: targetId ? st.bills.map(move) : st.bills,
+        subscriptions: targetId ? st.subscriptions.map(move) : st.subscriptions,
+        recurringTransactions: targetId ? st.recurringTransactions.map(move) : st.recurringTransactions,
+        debts: targetId ? st.debts.map(move) : st.debts,
+        accounts: st.accounts.map((x) => (x.id === a.id ? { ...x, archived: true } : x)),
+        modal: null, dash: 'moreAccounts',
       }));
     });
   },
@@ -504,13 +559,37 @@ export const useStore = create<Store>((set, get) => ({
     const s = get();
     const c = catById(s, s.editId);
     const count = s.transactions.filter((t) => t.catId === c.id).length;
-    const others = s.categories.filter((x) => x.id !== c.id && x.type === c.type);
-    const reassign = count > 0 && others.length > 0 ? others.map((o) => ({ id: o.id, label: o.name })) : null;
-    get().askDelete(`Delete "${c.name}"?`, `${count} transaction(s) use this category${reassign ? '. Choose a category to move them to.' : '.'}`, reassign, (targetId) => {
-      set((st) => ({
-        transactions: targetId ? st.transactions.map((t) => (t.catId === c.id ? { ...t, catId: targetId } : t)) : st.transactions,
-        categories: st.categories.filter((x) => x.id !== c.id), modal: null, dash: 'moreCategories',
-      }));
+    const refs = s.bills.filter((b) => b.catId === c.id).length
+      + s.subscriptions.filter((x) => x.catId === c.id).length
+      + s.recurringTransactions.filter((r) => r.catId === c.id).length;
+    const hasBudget = s.budgets.some((b) => b.catId === c.id);
+    const others = activeCategories(s, c.type).filter((x) => x.id !== c.id);
+    const reassign = (count > 0 || refs > 0 || hasBudget) && others.length > 0 ? others.map((o) => ({ id: o.id, label: o.name })) : null;
+    const used = [count > 0 ? `${count} transaction${count === 1 ? '' : 's'}` : '', refs > 0 ? `${refs} bill/subscription/recurring item${refs === 1 ? '' : 's'}` : '', hasBudget ? 'a budget' : ''].filter(Boolean).join(', ');
+    const message = !used
+      ? 'Nothing uses this category yet. It will be removed from your lists.'
+      : reassign
+        ? `${used} use this category. Choose a category to move them to.`
+        : `${used} use this category. Past entries keep their label; ${hasBudget ? 'its budget will be removed and ' : ''}the category will be hidden.`;
+    get().askDelete(`Delete "${c.name}"?`, message, reassign, (targetId) => {
+      const move = <T extends { catId?: string }>(x: T): T => (targetId && x.catId === c.id ? { ...x, catId: targetId } : x);
+      set((st) => {
+        // A budget follows its category to the target unless the target
+        // already has one (one budget per category) — then it's dropped.
+        const targetHasBudget = !!targetId && st.budgets.some((b) => b.catId === targetId);
+        const budgets = st.budgets
+          .filter((b) => b.catId !== c.id || (!!targetId && !targetHasBudget))
+          .map(move);
+        return {
+          transactions: targetId ? st.transactions.map(move) : st.transactions,
+          bills: targetId ? st.bills.map(move) : st.bills,
+          subscriptions: targetId ? st.subscriptions.map(move) : st.subscriptions,
+          recurringTransactions: targetId ? st.recurringTransactions.map(move) : st.recurringTransactions,
+          budgets,
+          categories: st.categories.map((x) => (x.id === c.id ? { ...x, archived: true } : x)),
+          modal: null, dash: 'moreCategories',
+        };
+      });
     });
   },
   openAddProfile: () => set((s) => ({ ...resetForm(s), modal: 'profile', modalMode: 'add' })),
@@ -571,11 +650,11 @@ export const useStore = create<Store>((set, get) => ({
       set((st) => ({ budgets: st.budgets.filter((x) => x.id !== b.id), modal: null }));
     });
   },
-  openAddGoal: () => set((s) => ({ ...resetForm(s), modal: 'goal', modalMode: 'add' })),
+  openAddGoal: () => set((s) => ({ ...resetForm(s), modal: 'goal', modalMode: 'add', fDueDate: '' })),
   editGoal: (goalId) => {
     const s = get();
     const g = s.goals.find((x) => x.id === goalId)!;
-    set({ ...resetForm(s), modal: 'goal', modalMode: 'edit', editId: g.id, fTitle: g.name, fAmount: String(g.target), fQty: g.targetDate });
+    set({ ...resetForm(s), modal: 'goal', modalMode: 'edit', editId: g.id, fTitle: g.name, fAmount: String(g.target), fDueDate: goalDateToIso(g.targetDate) });
   },
   contributeGoal: (goalId) => set((s) => ({ ...resetForm(s), modal: 'goalContribute', modalMode: 'add', editId: goalId })),
   withdrawGoal: (goalId) => set((s) => ({ ...resetForm(s), modal: 'goalWithdraw', modalMode: 'add', editId: goalId })),
@@ -583,7 +662,7 @@ export const useStore = create<Store>((set, get) => ({
     const s = get();
     const g = s.goals.find((x) => x.id === s.editId);
     if (!g) return;
-    set({ modal: 'goalDelete', goalDeleteChoice: 'return', goalDeleteAccountId: s.accounts[0]?.id ?? null, goalDeleteCategoryId: (s.categories.find((c) => c.type === 'expense') || { id: null }).id });
+    set({ modal: 'goalDelete', goalDeleteChoice: 'return', goalDeleteAccountId: pickAccount(s), goalDeleteCategoryId: activeCategories(s, 'expense')[0]?.id ?? null });
   },
   confirmGoalDelete: () => {
     const s = get();
@@ -600,7 +679,7 @@ export const useStore = create<Store>((set, get) => ({
     } else {
       set((st) => ({
         transactions: g.saved > 0
-          ? st.transactions.concat([{ id: 'tx' + Date.now(), title: `${g.name} (goal write-off)`, catId: s.goalDeleteCategoryId!, accountId: st.accounts[0].id, type: 'expense', amount: g.saved, date: todayStr(), tags: [], profileId: 'me' }])
+          ? st.transactions.concat([{ id: 'tx' + Date.now(), title: `${g.name} (goal write-off)`, catId: s.goalDeleteCategoryId!, accountId: pickAccount(st) ?? '', type: 'expense', amount: g.saved, date: todayStr(), tags: [], profileId: 'me' }])
           : st.transactions,
         goals: st.goals.filter((x) => x.id !== g.id), modal: null,
       }));
@@ -610,7 +689,7 @@ export const useStore = create<Store>((set, get) => ({
   editBill: (billId) => {
     const s = get();
     const b = s.bills.find((x) => x.id === billId)!;
-    set({ ...resetForm(s), modal: 'bill', modalMode: 'edit', editId: b.id, fTitle: b.name, fAmount: String(b.amount), fDueDate: b.dueDate, fRepeat: b.repeat, fCatId: b.catId, fAccId: b.accountId, fBillAmountVaries: !!b.amountVaries, fBillReminder: b.reminder || '3 days before' });
+    set({ ...resetForm(s), modal: 'bill', modalMode: 'edit', editId: b.id, fTitle: b.name, fAmount: String(b.amount), fDueDate: b.dueDate, fRepeat: b.repeat, fCatId: b.catId, fAccId: pickAccount(s, b.accountId), fBillAmountVaries: !!b.amountVaries, fBillReminder: b.reminder || '3 days before' });
   },
   deleteBill: () => {
     const s = get();
@@ -623,21 +702,21 @@ export const useStore = create<Store>((set, get) => ({
   payBill: (billId) => {
     const s = get();
     const b = s.bills.find((x) => x.id === billId)!;
-    set({ ...resetForm(s), modal: 'billPay', modalMode: 'add', editId: b.id, fAmount: String(b.amount), fAccId: b.accountId });
+    set({ ...resetForm(s), modal: 'billPay', modalMode: 'add', editId: b.id, fAmount: b.amountVaries ? '' : String(b.amount), fAccId: pickAccount(s, b.accountId) });
   },
   openAddSubscription: () => set((s) => ({ ...resetForm(s), modal: 'subscription', modalMode: 'add' })),
   editSubscription: (subId) => {
     const s = get();
     const sub = s.subscriptions.find((x) => x.id === subId)!;
-    set({ ...resetForm(s), modal: 'subscription', modalMode: 'edit', editId: sub.id, fTitle: sub.name, fAmount: String(sub.amount), fRepeat: sub.cycle, fDueDate: sub.nextDate, fCatId: sub.catId ?? null, fAccId: sub.accountId ?? s.accounts[0].id });
+    set({ ...resetForm(s), modal: 'subscription', modalMode: 'edit', editId: sub.id, fTitle: sub.name, fAmount: String(sub.amount), fRepeat: sub.cycle, fDueDate: sub.nextDate, fCatId: sub.catId ?? null, fAccId: pickAccount(s, sub.accountId) });
   },
   cancelSubscription: () => set((s) => ({ subscriptions: s.subscriptions.filter((x) => x.id !== s.editId), modal: null })),
-  openAddRecurring: () => set((s) => ({ ...resetForm(s), modal: 'recurring', modalMode: 'add', fQty: formatShortDate(nextOccurrence(today(), 'Monthly') ?? today()) })),
+  openAddRecurring: () => set((s) => ({ ...resetForm(s), modal: 'recurring', modalMode: 'add', fDueDate: toDateStr(nextOccurrence(today(), 'Monthly') ?? today()) })),
   editRecurring: (id) => {
     const s = get();
     const r = s.recurringTransactions.find((x) => x.id === id);
     if (!r) return;
-    set({ ...resetForm(s), modal: 'recurring', modalMode: 'edit', editId: r.id, fTitle: r.title, fAmount: String(r.amount), fRecurringType: r.type, fCatId: r.catId, fAccId: r.accountId, fRepeat: r.repeat, fQty: formatShortDate(fromDateStr(r.nextDate)) });
+    set({ ...resetForm(s), modal: 'recurring', modalMode: 'edit', editId: r.id, fTitle: r.title, fAmount: String(r.amount), fRecurringType: r.type, fCatId: r.catId, fAccId: pickAccount(s, r.accountId), fRepeat: r.repeat, fDueDate: r.nextDate });
   },
   deleteRecurringTx: () => set((s) => ({ recurringTransactions: s.recurringTransactions.filter((x) => x.id !== s.editId), modal: null })),
   skipRecurringTx: (id) => {
@@ -661,7 +740,11 @@ export const useStore = create<Store>((set, get) => ({
         : s.recurringTransactions.filter((x) => x.id !== id),
     });
   },
-  openDebtPaymentModal: () => set((s) => ({ ...resetForm(s), modal: 'debtPayment', modalMode: 'add' })),
+  openDebtPaymentModal: () => set((s) => {
+    const debt = s.debts.find((d) => d.id === s.activeDebtId) || s.debts[0];
+    const accId = debt?.accountId && activeAccounts(s).some((a) => a.id === debt.accountId) ? debt.accountId : '';
+    return { ...resetForm(s), modal: 'debtPayment', modalMode: 'add', editId: debt?.id ?? null, fDebtAccId: accId };
+  }),
   // Regenerates the Recovery Key rather than "viewing" it — only the hash is
   // ever stored (per PRD §31, "we don't store this and can't recover it for
   // you"), so the original plaintext genuinely cannot be shown again.
@@ -677,66 +760,114 @@ export const useStore = create<Store>((set, get) => ({
   saveTransaction: () => {
     const s = get();
     const amt = parseFloat(s.fAmount) || 0;
-    // Every one of these branches resolves an account id (fAccId, or the
-    // last-resort accounts[0] fallback further below) — with zero accounts
-    // in a genuinely fresh install, that fallback either crashes (goal
-    // contribute/withdraw) or silently writes accountId: null (everything
-    // else), a transaction that never counts toward any balance. Block up
-    // front instead, same formError pattern as the account/category
-    // duplicate-name checks above.
+    const fail = (msg: string) => set({ formError: msg });
+    const accs = activeAccounts(s);
+    // Every one of these branches resolves an account id — with zero active
+    // accounts that would write a transaction no balance ever counts.
     const needsAccount: ModalKind[] = ['expense', 'income', 'goalContribute', 'goalWithdraw', 'bill', 'subscription', 'recurring'];
-    if (needsAccount.includes(s.modal) && s.accounts.length === 0) {
-      set({ formError: 'Add an account first.' });
-      return;
-    }
-    if (s.modal === 'transfer' && s.accounts.length < 2) {
-      set({ formError: 'Add a second account to make a transfer.' });
-      return;
-    }
-    if (s.modal === 'budget' && s.modalMode === 'add' && !s.categories.some((c) => c.type === 'expense')) {
-      set({ formError: 'Add an expense category first.' });
-      return;
-    }
+    if (needsAccount.includes(s.modal) && accs.length === 0) return fail('Add an account first.');
+    if (s.modal === 'transfer' && accs.length < 2) return fail('Add a second account to make a transfer.');
+    if (s.modal === 'budget' && s.modalMode === 'add' && activeCategories(s, 'expense').length === 0) return fail('Add an expense category first.');
+
+    // Amount validation — every money-moving form needs a positive amount
+    // (a bill whose amount varies each cycle is the one exception).
+    const needsAmount: ModalKind[] = ['expense', 'income', 'transfer', 'debt', 'debtPayment', 'goalContribute', 'goalWithdraw', 'billPay', 'budget', 'goal', 'subscription', 'recurring'];
+    if ((needsAmount.includes(s.modal) || (s.modal === 'bill' && !s.fBillAmountVaries)) && !(amt > 0)) return fail(ENTER_AMOUNT);
+    if ((s.modal === 'bill' || s.modal === 'subscription' || s.modal === 'recurring') && s.fRepeat === 'Custom') return fail('Set how often it repeats.');
+
+    /** Warn once before an entry takes a (non-credit-card) account below
+     * zero; saving again with the same account+amount goes through. */
+    const overdraft = (accId: string | null, outflow: number, excludeTxId?: string | null): boolean => {
+      const acc = accById(s, accId);
+      if (!acc.id || acc.type === 'Credit card' || outflow <= 0) return false;
+      const ledger = excludeTxId ? { ...s, transactions: s.transactions.filter((t) => t.id !== excludeTxId) } : s;
+      const after = (accountBalances(ledger)[acc.id] ?? 0) - outflow;
+      if (after >= 0) return false;
+      const sig = `${acc.id}:${outflow}:${s.modal}`;
+      if (s.fOverdraftAck === sig) return false;
+      set({ formError: `This takes ${acc.name} to −${s.currency}${fmtAbs(after)}. Tap again to save anyway.`, fOverdraftAck: sig });
+      return true;
+    };
+
     if (s.modal === 'expense' || s.modal === 'income') {
+      if (!s.fAccId || !accs.some((a) => a.id === s.fAccId)) return fail('Choose an account.');
+      if (s.modal === 'expense' && overdraft(s.fAccId, amt, s.modalMode === 'edit' ? s.editId : null)) return;
       const tags = Array.from(new Set(s.fTags.split(',').map((t) => t.trim().toLowerCase()).filter(Boolean)));
       const receiptUri = s.fReceiptUri || undefined;
+      const date = /^\d{4}-\d{2}-\d{2}$/.test(s.fTxDate) ? s.fTxDate : defaultTxDate(s);
+      const note = s.fNote.trim() || undefined;
+      const profileId = s.fProfileId || defaultProfileId(s) || 'me';
       if (s.modalMode === 'edit') {
         const prev = s.transactions.find((t) => t.id === s.editId);
         if (prev?.receiptUri && prev.receiptUri !== receiptUri) deleteReceiptFile(prev.receiptUri);
-        set({ transactions: s.transactions.map((t) => (t.id === s.editId ? { ...t, amount: amt, title: s.fTitle || t.title, catId: s.fCatId || t.catId, accountId: s.fAccId || t.accountId, tags, profileId: s.fProfileId!, receiptUri } : t)), modal: null });
+        set({ transactions: s.transactions.map((t) => (t.id === s.editId ? { ...t, amount: amt, title: s.fTitle.trim() || t.title, catId: s.fCatId ?? t.catId, accountId: s.fAccId!, tags, profileId, receiptUri, date, note } : t)), modal: null });
       } else {
         const id = 'tx' + Date.now();
-        const date = s.monthOffset === 0 ? new Date().toISOString().slice(0, 10) : monthKey(s.monthOffset) + '-01';
-        set({ transactions: s.transactions.concat([{ id, title: s.fTitle || (s.modal === 'income' ? 'Income' : 'Expense'), catId: s.fCatId || '', accountId: s.fAccId!, type: s.modal, amount: amt, date, tags, profileId: s.fProfileId!, receiptUri }]), modal: null });
+        set({ transactions: s.transactions.concat([{ id, title: s.fTitle.trim() || (s.modal === 'income' ? 'Income' : 'Expense'), catId: s.fCatId || '', accountId: s.fAccId, type: s.modal, amount: amt, date, tags, profileId, receiptUri, note }]), modal: null });
       }
     } else if (s.modal === 'transfer') {
-      const fromId = s.fTransferFrom!;
-      const toId = s.fTransferTo!;
+      const fromId = s.fTransferFrom;
+      const toId = s.fTransferTo;
+      if (!fromId || !toId) return fail('Choose both accounts.');
+      if (fromId === toId) return fail('Choose two different accounts.');
+      if (overdraft(fromId, amt)) return;
       const fromAcc = accById(s, fromId);
       const toAcc = accById(s, toId);
       const pairId = 'tx' + Date.now();
       set({
-        transactions: amt > 0 && fromId !== toId
-          ? s.transactions.concat([
-              { id: pairId + '_out', title: `Transfer to ${toAcc.name}`, catId: '', accountId: fromId, type: 'transfer', transferDir: 'out', amount: amt, date: todayStr(), tags: [], profileId: 'me' },
-              { id: pairId + '_in', title: `Transfer from ${fromAcc.name}`, catId: '', accountId: toId, type: 'transfer', transferDir: 'in', amount: amt, date: todayStr(), tags: [], profileId: 'me' },
-            ])
-          : s.transactions,
+        transactions: s.transactions.concat([
+          { id: pairId + '_out', title: `Transfer to ${toAcc.name}`, catId: '', accountId: fromId, type: 'transfer', transferDir: 'out', amount: amt, date: todayStr(), tags: [], profileId: 'me' },
+          { id: pairId + '_in', title: `Transfer from ${fromAcc.name}`, catId: '', accountId: toId, type: 'transfer', transferDir: 'in', amount: amt, date: todayStr(), tags: [], profileId: 'me' },
+        ]),
         modal: null,
       });
     } else if (s.modal === 'debt') {
+      const newName = s.fTitle.trim();
+      if (!s.fDebtPersonId && !newName) return fail('Choose a person or type a new name.');
+      const accId = s.fDebtAccId || '';
+      // Lending money to someone is an outflow from the chosen account.
+      if (accId && s.fDebtDirection === 'owed' && overdraft(accId, amt)) return;
       const personId = s.fDebtPersonId || ('p' + Date.now());
       let people = s.people;
-      if (!s.fDebtPersonId && s.fTitle) people = people.concat([{ id: personId, name: s.fTitle, phone: '', note: '' }]);
-      set({ people, debts: s.debts.concat([{ id: 'd' + Date.now(), personId, direction: s.fDebtDirection, original: amt, payments: [], reminderDate: s.fDebtReminderDate.trim() || undefined }]), modal: null });
+      if (!s.fDebtPersonId) people = people.concat([{ id: personId, name: newName, phone: '', note: '' }]);
+      const who = people.find((p) => p.id === personId)?.name ?? newName;
+      const debtId = 'd' + Date.now();
+      set({
+        people,
+        debts: s.debts.concat([{ id: debtId, personId, direction: s.fDebtDirection, original: amt, payments: [], reminderDate: s.fDebtReminderDate || undefined, accountId: accId || undefined }]),
+        transactions: accId
+          ? s.transactions.concat([{
+              id: 'tx' + Date.now(), title: s.fDebtDirection === 'owed' ? `Lent to ${who}` : `Borrowed from ${who}`, catId: '', accountId: accId,
+              type: s.fDebtDirection === 'owed' ? 'debt_lend' : 'debt_borrow', amount: amt, date: todayStr(), tags: [], profileId: 'me',
+            }])
+          : s.transactions,
+        modal: null,
+      });
     } else if (s.modal === 'shoppingItem') {
       set({ shoppingLists: s.shoppingLists.map((l) => (l.id === s.fShoppingListId ? { ...l, items: l.items.concat([{ id: 'i' + Date.now(), name: s.fTitle || 'Item', qty: s.fQty, price: amt, checked: false }]) } : l)), modal: null });
     } else if (s.modal === 'debtPayment') {
-      set({ debts: s.debts.map((d) => (d.id === s.editId ? { ...d, payments: d.payments.concat([{ date: dayFmt(new Date().toISOString().slice(0, 10)), amount: amt }]) } : d)), modal: null });
+      const debt = s.debts.find((d) => d.id === s.editId);
+      if (!debt) { set({ modal: null }); return; }
+      const remaining = debtRemaining(debt);
+      if (amt > remaining + 0.005) return fail(`That's more than the ${s.currency}${fmtAbs(remaining)} left on this debt.`);
+      const accId = s.fDebtAccId || '';
+      // Paying back what I owe is an outflow; being repaid is an inflow.
+      if (accId && debt.direction === 'owe' && overdraft(accId, amt)) return;
+      const who = personById(s, debt.personId).name;
+      set({
+        debts: s.debts.map((d) => (d.id === debt.id ? { ...d, payments: d.payments.concat([{ date: dayFmt(todayStr()), amount: amt }]) } : d)),
+        transactions: accId
+          ? s.transactions.concat([{
+              id: 'tx' + Date.now(), title: debt.direction === 'owe' ? `Paid ${who}` : `Repaid by ${who}`, catId: '', accountId: accId,
+              type: 'debt_payment', transferDir: debt.direction === 'owe' ? 'out' : 'in', amount: amt, date: todayStr(), tags: [], profileId: 'me',
+            }])
+          : s.transactions,
+        modal: null,
+      });
     } else if (s.modal === 'account') {
       const name = s.fTitle.trim() || 'Account';
-      const dupe = s.accounts.some((a) => a.id !== s.editId && a.name.trim().toLowerCase() === name.toLowerCase());
-      if (dupe) { set({ formError: `An account named "${name}" already exists.` }); return; }
+      const dupe = activeAccounts(s).some((a) => a.id !== s.editId && a.name.trim().toLowerCase() === name.toLowerCase());
+      if (dupe) return fail(`An account named "${name}" already exists.`);
       const creditLimit = s.fAccountCreditLimit ? parseFloat(s.fAccountCreditLimit) || 0 : undefined;
       if (s.modalMode === 'edit') set({ accounts: s.accounts.map((a) => (a.id === s.editId ? { ...a, name, type: s.fAccountType, includeInTotal: s.fAccountIncludeTotal, creditLimit } : a)), modal: null });
       else {
@@ -745,8 +876,7 @@ export const useStore = create<Store>((set, get) => ({
           accounts: s.accounts.concat([{ id: newAccId, name, type: s.fAccountType, includeInTotal: s.fAccountIncludeTotal, creditLimit }]),
           // Starting balance is a real opening_balance transaction, not a
           // raw field (principle 6) — see helpers.ts's accountBalances. A
-          // zero starting balance needs no row: an account with no
-          // transactions yet already derives to 0.
+          // zero starting balance needs no row.
           transactions: amt !== 0
             ? s.transactions.concat([{ id: 'tx' + Date.now(), title: 'Opening balance', catId: '', accountId: newAccId, type: 'opening_balance', amount: amt, date: todayStr(), tags: [], profileId: 'me' }])
             : s.transactions,
@@ -756,8 +886,8 @@ export const useStore = create<Store>((set, get) => ({
     } else if (s.modal === 'category') {
       const name = s.fTitle.trim() || 'Category';
       const type = s.modalMode === 'edit' ? catById(s, s.editId).type : s.fCategoryType;
-      const dupe = s.categories.some((c) => c.id !== s.editId && c.type === type && c.name.trim().toLowerCase() === name.toLowerCase());
-      if (dupe) { set({ formError: `A${type === 'expense' ? 'n expense' : 'n income'} category named "${name}" already exists.` }); return; }
+      const dupe = activeCategories(s, type).some((c) => c.id !== s.editId && c.name.trim().toLowerCase() === name.toLowerCase());
+      if (dupe) return fail(`A${type === 'expense' ? 'n expense' : 'n income'} category named "${name}" already exists.`);
       if (s.modalMode === 'edit') set({ categories: s.categories.map((c) => (c.id === s.editId ? { ...c, name } : c)), modal: null });
       else set({ categories: s.categories.concat([{ id: 'cat' + Date.now(), name, type, color: 'accent500' }]), modal: null });
     } else if (s.modal === 'profile') {
@@ -779,29 +909,31 @@ export const useStore = create<Store>((set, get) => ({
         } else {
           set({ budgets: s.budgets.map((b) => (b.id === s.editId ? { ...b, amount: amt, alertThreshold: parseAlertPct(s.fAlertPct) } : b)), modal: null });
         }
-      } else set({ budgets: s.budgets.concat([{ id: 'bu' + Date.now(), catId: s.fBudgetCatId || s.categories.find((c) => c.type === 'expense')?.id || '', amount: amt, alertThreshold: parseAlertPct(s.fAlertPct) }]), modal: null });
+      } else {
+        const catId = s.fBudgetCatId || activeCategories(s, 'expense')[0]?.id || '';
+        if (s.budgets.some((b) => b.catId === catId)) return fail(`${catById(s, catId).name} already has a budget — edit that one instead.`);
+        set({ budgets: s.budgets.concat([{ id: 'bu' + Date.now(), catId, amount: amt, alertThreshold: parseAlertPct(s.fAlertPct) }]), modal: null });
+      }
     } else if (s.modal === 'goal') {
-      if (s.modalMode === 'edit') set({ goals: s.goals.map((g) => (g.id === s.editId ? { ...g, name: s.fTitle || g.name, target: amt, targetDate: s.fQty } : g)), modal: null });
-      else set({ goals: s.goals.concat([{ id: 'g' + Date.now(), name: s.fTitle || 'Goal', target: amt, saved: 0, targetDate: s.fQty }]), modal: null });
+      if (s.modalMode === 'edit') set({ goals: s.goals.map((g) => (g.id === s.editId ? { ...g, name: s.fTitle || g.name, target: amt, targetDate: s.fDueDate } : g)), modal: null });
+      else set({ goals: s.goals.concat([{ id: 'g' + Date.now(), name: s.fTitle || 'Goal', target: amt, saved: 0, targetDate: s.fDueDate }]), modal: null });
     } else if (s.modal === 'goalContribute') {
       const g = s.goals.find((x) => x.id === s.editId);
-      const accId = s.fAccId || s.accounts[0].id;
+      const accId = pickAccount(s, s.fAccId)!;
+      if (overdraft(accId, amt)) return;
       set({
         goals: s.goals.map((x) => (x.id === s.editId ? { ...x, saved: x.saved + amt } : x)),
-        transactions: amt > 0
-          ? s.transactions.concat([{ id: 'tx' + Date.now(), title: `${g?.name ?? 'Goal'} (contribution)`, catId: '', accountId: accId, type: 'savings_contribution', amount: amt, date: todayStr(), tags: [], profileId: 'me' }])
-          : s.transactions,
+        transactions: s.transactions.concat([{ id: 'tx' + Date.now(), title: `${g?.name ?? 'Goal'} (contribution)`, catId: '', accountId: accId, type: 'savings_contribution', amount: amt, date: todayStr(), tags: [], profileId: 'me' }]),
         modal: null,
       });
     } else if (s.modal === 'goalWithdraw') {
       const g = s.goals.find((x) => x.id === s.editId);
-      const accId = s.fAccId || s.accounts[0].id;
-      const withdrawAmt = g ? Math.min(amt, g.saved) : 0;
+      if (!g) { set({ modal: null }); return; }
+      if (amt > g.saved + 0.005) return fail(`You can withdraw at most ${s.currency}${fmtAbs(g.saved)}.`);
+      const accId = pickAccount(s, s.fAccId)!;
       set({
-        goals: s.goals.map((x) => (x.id === s.editId ? { ...x, saved: x.saved - withdrawAmt } : x)),
-        transactions: withdrawAmt > 0
-          ? s.transactions.concat([{ id: 'tx' + Date.now(), title: `${g?.name ?? 'Goal'} (withdrawal)`, catId: '', accountId: accId, type: 'savings_withdrawal', amount: withdrawAmt, date: todayStr(), tags: [], profileId: 'me' }])
-          : s.transactions,
+        goals: s.goals.map((x) => (x.id === g.id ? { ...x, saved: x.saved - amt } : x)),
+        transactions: s.transactions.concat([{ id: 'tx' + Date.now(), title: `${g.name} (withdrawal)`, catId: '', accountId: accId, type: 'savings_withdrawal', amount: amt, date: todayStr(), tags: [], profileId: 'me' }]),
         modal: null,
       });
     } else if (s.modal === 'bill') {
@@ -809,18 +941,16 @@ export const useStore = create<Store>((set, get) => ({
       else set({ bills: s.bills.concat([{ id: 'b' + Date.now(), name: s.fTitle || 'Bill', amount: amt, dueDate: s.fDueDate, repeat: s.fRepeat, catId: s.fCatId || '', accountId: s.fAccId!, paid: false, amountVaries: s.fBillAmountVaries, reminder: s.fBillReminder }]), modal: null });
     } else if (s.modal === 'billPay') {
       const b = s.bills.find((x) => x.id === s.editId);
-      const accId = s.fAccId || b?.accountId || s.accounts[0].id;
-      // Recurring bills roll straight to their next cycle on payment instead
-      // of just sitting "Paid" forever (PRD §22a: "confirming payment also
-      // generates the next occurrence"); a one-time bill (or one whose
-      // Repeat is 'Custom' — no interval field exists yet, see
-      // `recurrence.ts`) just flips to Paid as before.
+      const accId = pickAccount(s, s.fAccId || b?.accountId)!;
+      if (overdraft(accId, amt)) return;
+      // Recurring bills roll straight to their next cycle on payment (PRD
+      // §22a); a one-time bill just flips to Paid.
       const advanced = b && b.repeat !== 'One-time' ? nextOccurrence(tryFromDateStr(b.dueDate) ?? today(), b.repeat) : null;
       set({
         bills: s.bills.map((x) => (x.id === s.editId
           ? (advanced ? { ...x, dueDate: toDateStr(advanced), paid: false } : { ...x, paid: true })
           : x)),
-        transactions: amt > 0 && b
+        transactions: b
           ? s.transactions.concat([{ id: 'tx' + Date.now(), title: b.name, catId: b.catId, accountId: accId, type: 'expense', amount: amt, date: todayStr(), tags: [], profileId: 'me' }])
           : s.transactions,
         modal: null,
@@ -829,7 +959,7 @@ export const useStore = create<Store>((set, get) => ({
       if (s.modalMode === 'edit') set({ subscriptions: s.subscriptions.map((sub) => (sub.id === s.editId ? { ...sub, name: s.fTitle || sub.name, amount: amt, cycle: s.fRepeat, nextDate: s.fDueDate, catId: s.fCatId || sub.catId, accountId: s.fAccId || sub.accountId } : sub)), modal: null });
       else set({ subscriptions: s.subscriptions.concat([{ id: 's' + Date.now(), name: s.fTitle || 'Subscription', amount: amt, cycle: s.fRepeat, nextDate: s.fDueDate, catId: s.fCatId || '', accountId: s.fAccId! }]), modal: null });
     } else if (s.modal === 'recurring') {
-      const nextDateIso = toDateStr(parseShortDate(s.fQty, today()) ?? today());
+      const nextDateIso = /^\d{4}-\d{2}-\d{2}$/.test(s.fDueDate) ? s.fDueDate : todayStr();
       if (s.modalMode === 'edit') {
         set({
           recurringTransactions: s.recurringTransactions.map((r) => (r.id === s.editId ? {
@@ -852,13 +982,43 @@ export const useStore = create<Store>((set, get) => ({
       set({ modal: null });
     }
   },
+  // Deleting asks first, then keeps the row around for an Undo snackbar
+  // (see `UndoSnackbar` in Shell.tsx). The receipt file is only removed once
+  // the undo window passes.
   deleteTransaction: () => {
     const s = get();
-    if (s.modal === 'expense' || s.modal === 'income') {
-      const prev = s.transactions.find((t) => t.id === s.editId);
-      if (prev?.receiptUri) deleteReceiptFile(prev.receiptUri);
-      set({ transactions: s.transactions.filter((t) => t.id !== s.editId), modal: null });
-    } else set({ modal: null });
+    if (s.modal !== 'expense' && s.modal !== 'income') { set({ modal: null }); return; }
+    const tx = s.transactions.find((t) => t.id === s.editId);
+    if (!tx) { set({ modal: null }); return; }
+    get().askDelete(`Delete "${tx.title}"?`, `${s.currency}${fmtAbs(tx.amount)} on ${dayFmt(tx.date)} will be removed. You can undo this for a few seconds.`, null, () => {
+      const st = get();
+      if (st.undoTx?.receiptUri) deleteReceiptFile(st.undoTx.receiptUri);
+      set({ transactions: st.transactions.filter((t) => t.id !== tx.id), undoTx: tx, modal: null, editId: null });
+    });
+  },
+  undoDelete: () => {
+    const s = get();
+    const tx = s.undoTx;
+    if (!tx) return;
+    // Put it back where it was in ledger order (Activity sorts by position
+    // within a day), falling back to the end.
+    set({ transactions: s.transactions.some((t) => t.id === tx.id) ? s.transactions : s.transactions.concat([tx]), undoTx: null });
+  },
+  dismissUndo: () => {
+    const tx = get().undoTx;
+    if (!tx) return;
+    if (tx.receiptUri) deleteReceiptFile(tx.receiptUri);
+    set({ undoTx: null });
+  },
+  quickAddCategory: (name) => {
+    const s = get();
+    const clean = name.trim();
+    if (!clean) return;
+    const type = s.modal === 'income' ? 'income' : 'expense';
+    const existing = activeCategories(s, type).find((c) => c.name.trim().toLowerCase() === clean.toLowerCase());
+    if (existing) { set({ fCatId: existing.id, formError: '' }); return; }
+    const id = 'cat' + Date.now();
+    set({ categories: s.categories.concat([{ id, name: clean, type, color: type === 'income' ? 'income' : 'accent500' }]), fCatId: id, formError: '' });
   },
 
   // ---------- toggles ----------

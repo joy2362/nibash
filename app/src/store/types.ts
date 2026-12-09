@@ -26,6 +26,9 @@ export interface Account {
    * accounts that predate this). */
   includeInTotal: boolean;
   creditLimit?: number;
+  /** Soft-deleted (principle 4): hidden from pickers/lists/totals but kept so
+   * its history still resolves and Backup/Restore can recover it. */
+  archived?: boolean;
 }
 
 export interface Category {
@@ -33,6 +36,8 @@ export interface Category {
   name: string;
   type: TxType;
   color: string; // key into colors, e.g. 'accent500'
+  /** Soft-deleted — see Account.archived. */
+  archived?: boolean;
 }
 
 export interface Profile {
@@ -59,7 +64,13 @@ export interface Debt {
   direction: 'owe' | 'owed';
   original: number;
   payments: DebtPayment[];
-  reminderDate?: string; // free text e.g. "20 Aug"; A3 best-effort parses it
+  /** `YYYY-MM-DD` from the date picker. Older installs may still hold free
+   * text like "20 Aug" — notifications' `parseReminderDate` accepts both. */
+  reminderDate?: string;
+  /** The account the original loan moved money through, if any. When set,
+   * the debt itself was recorded as a `debt_lend`/`debt_borrow` transaction
+   * and each payment defaults to this account as a `debt_payment`. */
+  accountId?: string;
 }
 
 export interface Bill {
@@ -175,8 +186,11 @@ export interface Transaction {
   /** Only set (and only meaningful) when `type === 'transfer'` — a transfer
    * is recorded as two rows, one per account, and this says whether *this*
    * row's account is the one money left ('out') or arrived at ('in'). See
-   * `txSign()` in helpers.ts. */
+   * `txSign()` in helpers.ts. Also reused by `debt_payment` rows, whose
+   * direction depends on which way the debt runs. */
   transferDir?: 'in' | 'out';
+  /** Optional free-text note (PRD §8). */
+  note?: string;
   /** file:// URI of an attached receipt image in the app document dir, or
    * undefined. One receipt per transaction for MVP — a full multi-attachment
    * `TransactionAttachment` entity (invoices, screenshots) is deferred. */
@@ -241,6 +255,15 @@ export interface FormState {
   fDueDate: string;
   fDebtReminderDate: string;
   fReceiptUri: string;
+  /** Transaction date (`YYYY-MM-DD`) on the expense/income form. */
+  fTxDate: string;
+  fNote: string;
+  /** Account a debt / debt payment moves money through; '' = don't record
+   * against any account. */
+  fDebtAccId: string;
+  /** Signature (`account:amount`) of the overdraft warning the user has
+   * already seen — tapping Save again with the same values goes through. */
+  fOverdraftAck: string;
   fApplyScope: 'going' | 'month';
   /** Blocking validation message for the currently open modal (e.g. a
    * duplicate Account/Category name) — cleared automatically by
@@ -314,6 +337,10 @@ export interface AppState extends FormState {
 
   fShoppingCheckListId: string | null;
   fShoppingCheckItemId: string | null;
+
+  /** The most recently deleted transaction, offered back via the Undo
+   * snackbar for a few seconds. Not persisted. */
+  undoTx: Transaction | null;
 
   budgetOverrides: Record<string, number>;
   shoppingTemplates: ShoppingTemplate[];

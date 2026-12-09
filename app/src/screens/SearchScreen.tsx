@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet, TextInput } from 'react-native';
 import { useStore } from '../store/useStore';
 import { colors, fonts, textAlpha } from '../theme';
-import { dayFmt, fmtAbs, accountBalances } from '../store/helpers';
+import { dayFmt, fmtAbs, accountBalances, activeAccounts } from '../store/helpers';
 import { ChevronLeft, EmptyState } from '../components/primitives';
 
 export function SearchScreen() {
@@ -10,7 +10,7 @@ export function SearchScreen() {
   const q = s.searchQuery.trim().toLowerCase();
   const groups: { label: string; items: { title: string; sub: string; onOpen: () => void }[] }[] = [];
   if (q) {
-    const txMatches = s.transactions.filter((t) => t.title.toLowerCase().includes(q)).slice(0, 5)
+    const txMatches = s.transactions.filter((t) => t.title.toLowerCase().includes(q) || (t.note ?? '').toLowerCase().includes(q)).slice(0, 5)
       .map((t) => ({
         title: t.title,
         sub: dayFmt(t.date),
@@ -24,7 +24,7 @@ export function SearchScreen() {
       .map((b) => ({ title: b.name, sub: s.currency + fmtAbs(b.amount), onOpen: () => { s.setDash('moreBills'); s.setSearchQuery(''); } }));
     if (billMatches.length) groups.push({ label: 'Bills', items: billMatches });
     const balances = accountBalances(s);
-    const accountMatches = s.accounts.filter((a) => a.name.toLowerCase().includes(q))
+    const accountMatches = activeAccounts(s).filter((a) => a.name.toLowerCase().includes(q))
       .map((a) => ({ title: a.name, sub: s.currency + fmtAbs(balances[a.id] ?? 0), onOpen: () => { s.openAccountDetail(a.id); s.setSearchQuery(''); } }));
     if (accountMatches.length) groups.push({ label: 'Accounts', items: accountMatches });
     const listMatches = s.shoppingLists.filter((l) => l.name.toLowerCase().includes(q))

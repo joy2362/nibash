@@ -1,14 +1,13 @@
 import React from 'react';
-import { View, Text, Image, Pressable, StyleSheet } from 'react-native';
+import { View, Text, Image, Pressable, StyleSheet, TextInput } from 'react-native';
 import { useStore } from '../store/useStore';
 import { colors, fonts, textAlpha } from '../theme';
 import { BottomSheet } from '../components/BottomSheet';
 import {
-  AmountField, ChipGroup, TextField, DateField, PrimaryButton, SecondaryButton, DashedButton, RadioDot, CheckBox,
+  AmountField, ChipGroup, TextField, DateField, RepeatField, PrimaryButton, SecondaryButton, DashedButton, RadioDot, CheckBox,
 } from '../components/primitives';
-import { monthLabel, fmtAbs, namesAreSimilar, allTags } from '../store/helpers';
+import { monthLabel, fmtAbs, namesAreSimilar, allTags, activeAccounts, activeCategories, debtRemaining } from '../store/helpers';
 
-const REPEAT_OPTIONS = ['One-time', 'Weekly', 'Bi-weekly', 'Monthly', 'Yearly', 'Custom'].map((r) => ({ label: r, value: r }));
 const ACCOUNT_TYPES: any[] = ['Cash', 'Bank', 'Credit card', 'Wallet', 'Other'].map((t) => ({ label: t, value: t }));
 const RELATIONSHIPS = ['Spouse', 'Child', 'Parent', 'Sibling', 'Friend'].map((r) => ({ label: r, value: r }));
 const ALERT_OPTIONS = ['50%', '80%', '90%', '100%', 'Off'].map((a) => ({ label: a, value: a }));
@@ -79,7 +78,7 @@ function ModalBody({ modal }: { modal: string }) {
     case 'shoppingItem':
       return <ShoppingItemForm />;
     case 'debtPayment':
-      return <AmountOnlyForm context={debtPaymentContext(s)} />;
+      return <DebtPaymentForm />;
     case 'account':
       return <AccountForm />;
     case 'category':
@@ -133,8 +132,8 @@ function debtPaymentContext(s: ReturnType<typeof useStore.getState>) {
 function TxForm() {
   const s = useStore();
   const catType = s.modal === 'income' ? 'income' : 'expense';
-  const categories = s.categories.filter((c) => c.type === catType).map((c) => ({ label: c.name, value: c.id }));
-  const accounts = s.accounts.map((a) => ({ label: a.name, value: a.id }));
+  const categories = activeCategories(s, catType).map((c) => ({ label: c.name, value: c.id }));
+  const accounts = activeAccounts(s).map((a) => ({ label: a.name, value: a.id }));
   const profiles = s.profiles.map((p) => ({ label: p.name, value: p.id }));
   const currentTags = s.fTags.split(',').map((t) => t.trim().toLowerCase()).filter(Boolean);
   const suggestions = allTags(s).filter((t) => !currentTags.includes(t)).slice(0, 8);
@@ -143,7 +142,8 @@ function TxForm() {
     <>
       <AmountField value={s.fAmount} onChangeText={(v) => s.setField('fAmount', v)} currency={s.currency} />
       <TextField label="Title" value={s.fTitle} onChangeText={(v) => s.setField('fTitle', v)} placeholder="e.g. Weekly groceries" />
-      <Field label="Category"><ChipGroup options={categories} value={s.fCatId} onChange={(v) => s.setField('fCatId', v)} /></Field>
+      <DateField label="Date" value={s.fTxDate} onChange={(v) => s.setField('fTxDate', v)} />
+      <Field label="Category"><CategoryPicker options={categories} /></Field>
       <Field label="Account"><ChipGroup options={accounts} value={s.fAccId} onChange={(v) => s.setField('fAccId', v)} /></Field>
       <TextField label="Tags (comma separated, optional)" value={s.fTags} onChangeText={(v) => s.setField('fTags', v)} placeholder="e.g. family, work" />
       {suggestions.length > 0 && (
@@ -156,8 +156,54 @@ function TxForm() {
         </View>
       )}
       <Field label="Profile"><ChipGroup options={profiles} value={s.fProfileId} onChange={(v) => s.setField('fProfileId', v)} /></Field>
+      <TextField label="Note (optional)" value={s.fNote} onChangeText={(v) => s.setField('fNote', v)} placeholder="Anything worth remembering" multiline />
       <ReceiptField />
     </>
+  );
+}
+
+/** Category chips plus an inline "+ New" — a fresh install has no
+ * categories, so the expense form has to be able to create one on the spot
+ * (it's selected as soon as it's added). */
+const NEW_CATEGORY = '__new__';
+
+function CategoryPicker({ options }: { options: { label: string; value: string }[] }) {
+  const s = useStore();
+  const [adding, setAdding] = React.useState(false);
+  const [name, setName] = React.useState('');
+  // Return-key submits pass the input's own text — `name` state can lag a
+  // keystroke behind when typing is fast.
+  const submit = (text = name) => {
+    if (!text.trim()) { setAdding(false); return; }
+    s.quickAddCategory(text);
+    setName('');
+    setAdding(false);
+  };
+  return (
+    <View style={{ gap: 10 }}>
+      <ChipGroup
+        options={options.concat([{ label: '+ New', value: NEW_CATEGORY }])}
+        value={adding ? NEW_CATEGORY : s.fCatId}
+        onChange={(v) => (v === NEW_CATEGORY ? setAdding(true) : s.setField('fCatId', v))}
+      />
+      {options.length === 0 && !adding && <Text style={styles.mutedSmall}>No categories yet — tap + New to create one.</Text>}
+      {adding && (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <TextInput
+            value={name}
+            onChangeText={setName}
+            placeholder={s.modal === 'income' ? 'e.g. Salary' : 'e.g. Groceries'}
+            placeholderTextColor={textAlpha(0.32)}
+            autoFocus
+            returnKeyType="done"
+            onSubmitEditing={(e) => submit(e.nativeEvent.text)}
+            style={styles.inlineInput}
+          />
+          <Pressable onPress={() => submit()} style={styles.inlineAddBtn} hitSlop={4}><Text style={styles.inlineAddText}>Add</Text></Pressable>
+          <Pressable onPress={() => { setAdding(false); setName(''); }} hitSlop={8}><Text style={styles.mutedSmall}>Cancel</Text></Pressable>
+        </View>
+      )}
+    </View>
   );
 }
 
@@ -179,7 +225,7 @@ function ReceiptField() {
 
 function TransferForm() {
   const s = useStore();
-  const accounts = s.accounts.map((a) => ({ label: a.name, value: a.id }));
+  const accounts = activeAccounts(s).map((a) => ({ label: a.name, value: a.id }));
   return (
     <>
       <AmountField value={s.fAmount} onChangeText={(v) => s.setField('fAmount', v)} currency={s.currency} />
@@ -200,7 +246,33 @@ function DebtForm() {
       </Field>
       <Field label="Person"><ChipGroup options={people} value={s.fDebtPersonId} onChange={(v) => s.setField('fDebtPersonId', v)} /></Field>
       <TextField label="Or new person" value={s.fTitle} onChangeText={(v) => s.setField('fTitle', v)} placeholder="e.g. Rahim" />
-      <TextField label="Reminder date (optional)" value={s.fDebtReminderDate} onChangeText={(v) => s.setField('fDebtReminderDate', v)} placeholder="e.g. 20 Aug" />
+      <Field label={s.fDebtDirection === 'owed' ? 'Money left from (optional)' : 'Money went into (optional)'}>
+        <ChipGroup options={debtAccountOptions(s)} value={s.fDebtAccId} onChange={(v) => s.setField('fDebtAccId', v)} />
+      </Field>
+      <DateField label="Reminder date (optional)" value={s.fDebtReminderDate} onChange={(v) => s.setField('fDebtReminderDate', v)} optional />
+    </>
+  );
+}
+
+function debtAccountOptions(s: ReturnType<typeof useStore.getState>) {
+  return [{ label: 'Don’t record', value: '' }].concat(activeAccounts(s).map((a) => ({ label: a.name, value: a.id })));
+}
+
+function DebtPaymentForm() {
+  const s = useStore();
+  const debt = s.debts.find((d) => d.id === s.editId);
+  const who = debt ? s.people.find((p) => p.id === debt.personId)?.name ?? '' : '';
+  const remaining = debt ? debtRemaining(debt) : 0;
+  return (
+    <>
+      {!!who && <Text style={styles.context}>{`${who} · ${s.currency}${fmtAbs(remaining)} left`}</Text>}
+      <AmountField value={s.fAmount} onChangeText={(v) => s.setField('fAmount', v)} currency={s.currency} />
+      <Pressable onPress={() => s.setField('fAmount', String(remaining))} style={{ alignSelf: 'center', marginTop: -6, marginBottom: 14 }} hitSlop={6}>
+        <Text style={{ color: colors.accent, fontSize: 12.5 }}>Pay the full {s.currency}{fmtAbs(remaining)}</Text>
+      </Pressable>
+      <Field label={debt?.direction === 'owe' ? 'Paid from' : 'Received into'}>
+        <ChipGroup options={debtAccountOptions(s)} value={s.fDebtAccId} onChange={(v) => s.setField('fDebtAccId', v)} />
+      </Field>
     </>
   );
 }
@@ -222,7 +294,7 @@ function ShoppingItemForm() {
 
 function AmountOnlyForm({ context, accountPicker }: { context?: string; accountPicker?: boolean }) {
   const s = useStore();
-  const accounts = s.accounts.map((a) => ({ label: a.name, value: a.id }));
+  const accounts = activeAccounts(s).map((a) => ({ label: a.name, value: a.id }));
   return (
     <>
       {!!context && <Text style={styles.context}>{context}</Text>}
@@ -291,7 +363,7 @@ function PersonForm() {
 
 function BudgetForm() {
   const s = useStore();
-  const cats = s.categories.filter((c) => c.type === 'expense').map((c) => ({ label: c.name, value: c.id }));
+  const cats = activeCategories(s, 'expense').map((c) => ({ label: c.name, value: c.id }));
   return (
     <>
       {s.modalMode === 'add' && <Field label="Category"><ChipGroup options={cats} value={s.fBudgetCatId} onChange={(v) => s.setField('fBudgetCatId', v)} /></Field>}
@@ -318,7 +390,7 @@ function GoalForm() {
     <>
       <TextField label="Name" value={s.fTitle} onChangeText={(v) => s.setField('fTitle', v)} placeholder="e.g. New Laptop" />
       <TextField label="Target amount" value={s.fAmount} onChangeText={(v) => s.setField('fAmount', v)} placeholder="0" keyboardType="decimal-pad" />
-      <TextField label="Target date (optional)" value={s.fQty} onChangeText={(v) => s.setField('fQty', v)} placeholder="e.g. Dec 2026" />
+      <DateField label="Target date (optional)" value={s.fDueDate} onChange={(v) => s.setField('fDueDate', v)} optional />
       {s.modalMode === 'edit' && <SecondaryButton label="Delete goal" onPress={s.askDeleteGoal} color={colors.expense} />}
     </>
   );
@@ -326,7 +398,7 @@ function GoalForm() {
 
 function GoalContributeForm() {
   const s = useStore();
-  const accounts = s.accounts.map((a) => ({ label: a.name, value: a.id }));
+  const accounts = activeAccounts(s).map((a) => ({ label: a.name, value: a.id }));
   return (
     <>
       <AmountField value={s.fAmount} onChangeText={(v) => s.setField('fAmount', v)} currency={s.currency} />
@@ -338,7 +410,7 @@ function GoalContributeForm() {
 function GoalWithdrawForm() {
   const s = useStore();
   const g = s.goals.find((x) => x.id === s.editId);
-  const accounts = s.accounts.map((a) => ({ label: a.name, value: a.id }));
+  const accounts = activeAccounts(s).map((a) => ({ label: a.name, value: a.id }));
   return (
     <>
       <Text style={styles.context}>{`Available to withdraw: ${s.currency}${fmtAbs(g?.saved ?? 0)}`}</Text>
@@ -350,8 +422,8 @@ function GoalWithdrawForm() {
 
 function BillForm() {
   const s = useStore();
-  const cats = s.categories.filter((c) => c.type === 'expense').map((c) => ({ label: c.name, value: c.id }));
-  const accounts = s.accounts.map((a) => ({ label: a.name, value: a.id }));
+  const cats = activeCategories(s, 'expense').map((c) => ({ label: c.name, value: c.id }));
+  const accounts = activeAccounts(s).map((a) => ({ label: a.name, value: a.id }));
   return (
     <>
       <TextField label="Name" value={s.fTitle} onChangeText={(v) => s.setField('fTitle', v)} placeholder="e.g. Electricity" />
@@ -361,7 +433,7 @@ function BillForm() {
         <Text style={styles.checkLabel}>Amount varies each cycle</Text>
       </Pressable>
       <DateField label="Due date" value={s.fDueDate} onChange={(v) => s.setField('fDueDate', v)} />
-      <Field label="Repeats"><ChipGroup options={REPEAT_OPTIONS} value={s.fRepeat} onChange={(v) => s.setField('fRepeat', v)} /></Field>
+      <Field label="Repeats"><RepeatField value={s.fRepeat} onChange={(v) => s.setField('fRepeat', v)} /></Field>
       <Field label="Category"><ChipGroup options={cats} value={s.fCatId} onChange={(v) => s.setField('fCatId', v)} /></Field>
       <Field label="Account"><ChipGroup options={accounts} value={s.fAccId} onChange={(v) => s.setField('fAccId', v)} /></Field>
       <Field label="Remind me"><ChipGroup options={REMINDER_OPTIONS} value={s.fBillReminder} onChange={(v) => s.setField('fBillReminder', v)} /></Field>
@@ -372,13 +444,13 @@ function BillForm() {
 
 function SubscriptionForm() {
   const s = useStore();
-  const cats = s.categories.filter((c) => c.type === 'expense').map((c) => ({ label: c.name, value: c.id }));
-  const accounts = s.accounts.map((a) => ({ label: a.name, value: a.id }));
+  const cats = activeCategories(s, 'expense').map((c) => ({ label: c.name, value: c.id }));
+  const accounts = activeAccounts(s).map((a) => ({ label: a.name, value: a.id }));
   return (
     <>
       <TextField label="Name" value={s.fTitle} onChangeText={(v) => s.setField('fTitle', v)} placeholder="e.g. Netflix" />
       <TextField label="Amount" value={s.fAmount} onChangeText={(v) => s.setField('fAmount', v)} placeholder="0" keyboardType="decimal-pad" />
-      <Field label="Billing cycle"><ChipGroup options={REPEAT_OPTIONS} value={s.fRepeat} onChange={(v) => s.setField('fRepeat', v)} /></Field>
+      <Field label="Billing cycle"><RepeatField value={s.fRepeat} onChange={(v) => s.setField('fRepeat', v)} /></Field>
       <DateField label="Next billing date" value={s.fDueDate} onChange={(v) => s.setField('fDueDate', v)} />
       <Field label="Category"><ChipGroup options={cats} value={s.fCatId} onChange={(v) => s.setField('fCatId', v)} /></Field>
       <Field label="Account"><ChipGroup options={accounts} value={s.fAccId} onChange={(v) => s.setField('fAccId', v)} /></Field>
@@ -389,8 +461,8 @@ function SubscriptionForm() {
 
 function RecurringForm() {
   const s = useStore();
-  const cats = s.categories.filter((c) => c.type === s.fRecurringType).map((c) => ({ label: c.name, value: c.id }));
-  const accounts = s.accounts.map((a) => ({ label: a.name, value: a.id }));
+  const cats = activeCategories(s, s.fRecurringType).map((c) => ({ label: c.name, value: c.id }));
+  const accounts = activeAccounts(s).map((a) => ({ label: a.name, value: a.id }));
   return (
     <>
       <TextField label="Name" value={s.fTitle} onChangeText={(v) => s.setField('fTitle', v)} placeholder="e.g. Rent" />
@@ -398,8 +470,8 @@ function RecurringForm() {
       <Field label="Type"><ChipGroup flexItems options={[{ label: 'Expense', value: 'expense' }, { label: 'Income', value: 'income' }]} value={s.fRecurringType} onChange={(v) => s.setField('fRecurringType', v as any)} /></Field>
       <Field label="Category"><ChipGroup options={cats} value={s.fCatId} onChange={(v) => s.setField('fCatId', v)} /></Field>
       <Field label="Account"><ChipGroup options={accounts} value={s.fAccId} onChange={(v) => s.setField('fAccId', v)} /></Field>
-      <Field label="Repeat"><ChipGroup options={REPEAT_OPTIONS} value={s.fRepeat} onChange={(v) => s.setField('fRepeat', v)} /></Field>
-      <TextField label="Next occurrence" value={s.fQty} onChangeText={(v) => s.setField('fQty', v)} placeholder="e.g. 1 Oct" />
+      <Field label="Repeat"><RepeatField value={s.fRepeat} onChange={(v) => s.setField('fRepeat', v)} /></Field>
+      <DateField label="Next occurrence" value={s.fDueDate} onChange={(v) => s.setField('fDueDate', v)} />
       {s.modalMode === 'edit' && <SecondaryButton label="Delete" onPress={s.deleteRecurringTx} color={colors.expense} style={{ marginBottom: 8 }} />}
     </>
   );
@@ -462,8 +534,8 @@ function ConfirmDeleteBody() {
 
 function GoalDeleteBody() {
   const s = useStore();
-  const accounts = s.accounts.map((a) => ({ label: a.name, value: a.id }));
-  const cats = s.categories.filter((c) => c.type === 'expense').map((c) => ({ label: c.name, value: c.id }));
+  const accounts = activeAccounts(s).map((a) => ({ label: a.name, value: a.id }));
+  const cats = activeCategories(s, 'expense').map((c) => ({ label: c.name, value: c.id }));
   return (
     <>
       <Text style={[styles.context, { textAlign: 'left', marginBottom: 16 }]}>This money must go somewhere — choose one:</Text>
@@ -493,7 +565,7 @@ function NewShoppingListBody() {
   return (
     <>
       <TextField label="List name" value={s.fTitle} onChangeText={(v) => s.setField('fTitle', v)} placeholder="e.g. August Monthly Shopping" />
-      <Field label="Repeat"><ChipGroup options={REPEAT_OPTIONS} value={s.fRepeat} onChange={(v) => s.setField('fRepeat', v)} /></Field>
+      <Field label="Repeat"><RepeatField value={s.fRepeat} onChange={(v) => s.setField('fRepeat', v)} /></Field>
       <PrimaryButton label="Create list" onPress={s.createShoppingList} />
     </>
   );
@@ -543,6 +615,12 @@ const styles = StyleSheet.create({
   checkLabel: { fontSize: 12, color: colors.text },
   warnText: { fontSize: 12, color: colors.warning, marginTop: -10, marginBottom: 16 },
   formErrorText: { fontSize: 12, color: colors.expense, marginBottom: 8, textAlign: 'center' },
+  inlineInput: {
+    flex: 1, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.divider, borderRadius: 12,
+    paddingVertical: 9, paddingHorizontal: 12, color: colors.text, fontSize: 14,
+  },
+  inlineAddBtn: { backgroundColor: colors.accent, borderRadius: 10, paddingVertical: 9, paddingHorizontal: 14 },
+  inlineAddText: { color: colors.onAccent, fontFamily: fonts.bodyMedium, fontSize: 13 },
   tagSuggestRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: -10, marginBottom: 16 },
   tagSuggestChip: { borderWidth: 1, borderColor: colors.divider, borderRadius: 10, paddingVertical: 4, paddingHorizontal: 10 },
   tagSuggestChipText: { fontSize: 11, color: textAlpha(0.65) },

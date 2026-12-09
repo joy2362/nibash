@@ -3,13 +3,13 @@ import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { useStore } from '../store/useStore';
 import { colors, fonts, textAlpha, tint } from '../theme';
 import { monthLabel, monthInfo, monthTx, catById, fmtAbs } from '../store/helpers';
-import { todayStr } from '../store/now';
+import { todayStr, tryFromDateStr } from '../store/now';
+import { MONTHS } from '../store/seed';
 import {
-  SegmentedTabs, Card, ChevronLeft, ChevronRight, ProgressBar, DashedButton, EmptyState, ChipGroup,
+  RepeatField, SegmentedTabs, Card, ChevronLeft, ChevronRight, ProgressBar, DashedButton, EmptyState, ChipGroup,
   PrimaryButton, SecondaryButton,
 } from '../components/primitives';
 
-const REPEAT_OPTIONS = ['One-time', 'Weekly', 'Bi-weekly', 'Monthly', 'Yearly', 'Custom'].map((r) => ({ label: r, value: r }));
 
 const TABS: { label: string; value: AppPlansTab }[] = [
   { label: 'Lists', value: 'lists' }, { label: 'Budgets', value: 'budgets' },
@@ -118,6 +118,13 @@ function BudgetsTab() {
   );
 }
 
+/** `YYYY-MM-DD` -> "31 Dec 2026"; older free-text values ("Dec 2026") are
+ * shown as typed. */
+function goalDateLabel(v: string): string {
+  const d = tryFromDateStr(v);
+  return d ? `${d.getDate()} ${MONTHS[d.getMonth()].slice(0, 3)} ${d.getFullYear()}` : v;
+}
+
 function GoalsTab() {
   const s = useStore();
   return (
@@ -136,6 +143,7 @@ function GoalsTab() {
                 <Text style={styles.mutedSmall}>{s.currency}{fmtAbs(g.saved)} / {s.currency}{fmtAbs(g.target)}</Text>
               </View>
               <ProgressBar pct={pct} />
+              {!!g.targetDate && <Text style={[styles.mutedTiny, { marginTop: 6 }]}>Target: {goalDateLabel(g.targetDate)}</Text>}
               <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
                 <Pressable onPress={() => s.contributeGoal(g.id)} style={[styles.smallOutlineBtn, { flex: 1, alignItems: 'center' }]}><Text style={[styles.smallOutlineBtnLabel, { color: colors.accent }]}>Add money</Text></Pressable>
                 {g.saved > 0 && <Pressable onPress={() => s.withdrawGoal(g.id)} style={[styles.smallOutlineBtn, { flex: 1, alignItems: 'center' }]}><Text style={styles.smallOutlineBtnLabel}>Withdraw</Text></Pressable>}
@@ -233,7 +241,7 @@ export function ShoppingListDetailScreen() {
       </View>
       <View style={{ marginBottom: 16 }}>
         <Text style={[styles.mutedTiny, { marginBottom: 8 }]}>Repeat</Text>
-        <ChipGroup options={REPEAT_OPTIONS} value={list.repeat ?? 'One-time'} onChange={(v) => s.setShoppingListRepeat(list.id, v)} />
+        <RepeatField value={list.repeat ?? 'One-time'} onChange={(v) => s.setShoppingListRepeat(list.id, v)} />
       </View>
       <View style={{ marginBottom: 16 }}>
         {list.items.map((it) => (

@@ -25,7 +25,7 @@ import {
   DebtsAndPeopleScreen, PersonDetailScreen, DebtDetailScreen, BillsScreen, SubscriptionsScreen,
   RecurringScreen, ReportsScreen, NotesScreen, BackupScreen, SettingsScreen,
 } from './src/screens/more';
-import { BottomNav, FabMenu } from './src/components/Shell';
+import { BottomNav, FabMenu, UndoSnackbar } from './src/components/Shell';
 import { ModalHost } from './src/modals/ModalHost';
 import type { DashKey } from './src/store/types';
 
@@ -59,6 +59,7 @@ function Dashboard() {
     <View style={{ flex: 1 }}>
       <Screen />
       <BottomNav />
+      <UndoSnackbar />
       <FabMenu />
       <ModalHost />
     </View>
