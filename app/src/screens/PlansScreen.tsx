@@ -202,7 +202,7 @@ function CalendarTab() {
         <Text style={[styles.rowText, { marginBottom: 8 }]}>{selDate === todayDateStr ? 'Today' : selDate}</Text>
         <View style={styles.rowBetween}>
           <Text style={styles.smallBody}>Income</Text>
-          <Text style={[styles.smallBody, { color: colors.accent300 }]}>+{s.currency}{fmtAbs(selIncome)}</Text>
+          <Text style={[styles.smallBody, { color: colors.income }]}>+{s.currency}{fmtAbs(selIncome)}</Text>
         </View>
         <View style={styles.rowBetween}>
           <Text style={styles.smallBody}>Expenses</Text>
@@ -229,7 +229,7 @@ export function ShoppingListDetailScreen() {
       <View style={styles.summaryGrid}>
         <View><Text style={styles.mutedTiny}>Budget</Text><Text style={styles.summaryValue}>{s.currency}{fmtAbs(list.budget)}</Text></View>
         <View><Text style={styles.mutedTiny}>Estimated</Text><Text style={styles.summaryValue}>{s.currency}{fmtAbs(est)}</Text></View>
-        <View><Text style={styles.mutedTiny}>Remaining</Text><Text style={[styles.summaryValue, { color: colors.accent300 }]}>{s.currency}{fmtAbs(list.budget - est)}</Text></View>
+        <View><Text style={styles.mutedTiny}>Remaining</Text><Text style={[styles.summaryValue, { color: list.budget - est >= 0 ? colors.income : colors.expense }]}>{list.budget - est < 0 ? '−' : ''}{s.currency}{fmtAbs(list.budget - est)}</Text></View>
       </View>
       <View style={{ marginBottom: 16 }}>
         <Text style={[styles.mutedTiny, { marginBottom: 8 }]}>Repeat</Text>

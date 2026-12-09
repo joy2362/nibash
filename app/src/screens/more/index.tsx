@@ -208,7 +208,7 @@ export function DebtsAndPeopleScreen() {
             </Card>
             <Card style={{ flex: 1 }}>
               <Text style={styles.mutedLabel}>Owed to me</Text>
-              <Text style={[styles.gridValue, { color: colors.accent300 }]}>{s.currency}{fmtAbs(owedToMe)}</Text>
+              <Text style={[styles.gridValue, { color: colors.income }]}>{s.currency}{fmtAbs(owedToMe)}</Text>
             </Card>
           </View>
           <View style={{ gap: 10 }}>
@@ -286,8 +286,8 @@ export function PersonDetailScreen() {
       </View>
       <Text style={[styles.mutedSmall, { marginBottom: 16 }]}>{p.phone}</Text>
       <View style={styles.grid2}>
-        <Card style={{ flex: 1 }}><Text style={styles.mutedLabel}>I owe</Text><Text style={styles.midValue}>{s.currency}{fmtAbs(iOwe)}</Text></Card>
-        <Card style={{ flex: 1 }}><Text style={styles.mutedLabel}>Owes me</Text><Text style={[styles.midValue, { color: colors.accent300 }]}>{s.currency}{fmtAbs(owesMe)}</Text></Card>
+        <Card style={{ flex: 1 }}><Text style={styles.mutedLabel}>I owe</Text><Text style={[styles.midValue, { color: colors.expense }]}>{s.currency}{fmtAbs(iOwe)}</Text></Card>
+        <Card style={{ flex: 1 }}><Text style={styles.mutedLabel}>Owes me</Text><Text style={[styles.midValue, { color: colors.income }]}>{s.currency}{fmtAbs(owesMe)}</Text></Card>
       </View>
       <Text style={[styles.cardTitle, { marginBottom: 10 }]}>Debts</Text>
       <View style={{ gap: 8 }}>
@@ -320,7 +320,7 @@ export function DebtDetailScreen() {
       <View style={styles.summaryGrid}>
         <View><Text style={styles.mutedTiny}>Original</Text><Text style={styles.summaryValue}>{s.currency}{fmtAbs(debt.original)}</Text></View>
         <View><Text style={styles.mutedTiny}>Paid</Text><Text style={styles.summaryValue}>{s.currency}{fmtAbs(paid)}</Text></View>
-        <View><Text style={styles.mutedTiny}>Remaining</Text><Text style={[styles.summaryValue, { color: colors.accent300 }]}>{s.currency}{fmtAbs(remaining)}</Text></View>
+        <View><Text style={styles.mutedTiny}>Remaining</Text><Text style={[styles.summaryValue, { color: debt.direction === 'owe' ? colors.expense : colors.income }]}>{s.currency}{fmtAbs(remaining)}</Text></View>
       </View>
       <Text style={[styles.cardTitle, { marginBottom: 10 }]}>Payment history</Text>
       <View style={{ marginBottom: 16 }}>
@@ -333,7 +333,7 @@ export function DebtDetailScreen() {
         {debt.payments.length === 0 && <EmptyState compact iconName="cash" text="No payments yet. Record each part-payment to see what's left." />}
       </View>
       {remaining <= 0 ? (
-        <Text style={{ textAlign: 'center', color: colors.accent300, fontSize: 13 }}>Settled in full.</Text>
+        <Text style={{ textAlign: 'center', color: colors.income, fontSize: 13 }}>Settled in full.</Text>
       ) : (
         <PrimaryButton label="Add payment" onPress={s.openDebtPaymentModal} />
       )}
@@ -506,7 +506,7 @@ export function ReportsScreen() {
         <SegmentedTabs options={RANGE_OPTIONS} value={range} onChange={(v) => setRange(v as ReportRange)} />
       </View>
       <View style={styles.summaryGrid}>
-        <View><Text style={styles.mutedTiny}>Income</Text><Text style={[styles.summaryValue, { color: colors.accent300 }]}>{s.currency}{fmtAbs(totals.income)}</Text></View>
+        <View><Text style={styles.mutedTiny}>Income</Text><Text style={[styles.summaryValue, { color: colors.income }]}>{s.currency}{fmtAbs(totals.income)}</Text></View>
         <View><Text style={styles.mutedTiny}>Expense</Text><Text style={styles.summaryValue}>{s.currency}{fmtAbs(totals.expense)}</Text></View>
         <View><Text style={styles.mutedTiny}>Saved</Text><Text style={styles.summaryValue}>{s.currency}{fmtAbs(savings)}</Text></View>
       </View>
