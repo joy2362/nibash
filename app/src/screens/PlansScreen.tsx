@@ -1,11 +1,13 @@
 import React from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
 import { useStore } from '../store/useStore';
 import { colors, fonts, textAlpha, tint } from '../theme';
 import { monthLabel, monthInfo, monthTx, catById, fmtAbs } from '../store/helpers';
 import { todayStr } from '../store/now';
 import {
   SegmentedTabs, Card, ChevronLeft, ChevronRight, ProgressBar, DashedButton, EmptyState, ChipGroup,
+  PrimaryButton, SecondaryButton,
 } from '../components/primitives';
 
 const REPEAT_OPTIONS = ['One-time', 'Weekly', 'Bi-weekly', 'Monthly', 'Yearly', 'Custom'].map((r) => ({ label: r, value: r }));
@@ -57,6 +59,20 @@ function ListsTab() {
           );
         })}
       </View>
+      {s.shoppingLists.length === 0 && (
+        <EmptyState
+          title="No shopping lists yet"
+          text="Plan your bazar runs and groceries. Tick items off as you shop, and set a list to repeat weekly or monthly."
+          icon={(
+            <Svg width={30} height={30} viewBox="0 0 24 24" fill="none">
+              <Path d="M5 7h14l-1.4 10.2a2 2 0 01-2 1.8H8.4a2 2 0 01-2-1.8L5 7zM9 7a3 3 0 016 0" stroke={colors.accent} strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" />
+            </Svg>
+          )}
+        >
+          <PrimaryButton label="Create a list" onPress={s.addShoppingList} />
+          <SecondaryButton label="Start from a template" onPress={s.openTemplatePicker} />
+        </EmptyState>
+      )}
     </>
   );
 }

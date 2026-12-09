@@ -136,15 +136,23 @@ export function ListRow({
   );
 }
 
-export function EmptyState({ text }: { text: string }) {
+/** Empty-list placeholder. Plain `text` keeps the compact form; pass `title`,
+ * an `icon`, and `children` (action buttons) for a fuller first-use state. */
+export function EmptyState({
+  text, title, icon, children,
+}: { text: string; title?: string; icon?: React.ReactNode; children?: React.ReactNode }) {
   return (
     <View style={styles.emptyWrap}>
-      <View style={styles.emptyIcon}>
-        <Svg width={22} height={22} viewBox="0 0 24 24" fill="none">
-          <Path d="M4 7h16M4 12h10M4 17h6" stroke={textAlpha(0.4)} strokeWidth={1.7} strokeLinecap="round" />
-        </Svg>
+      <View style={[styles.emptyIcon, title ? styles.emptyIconLarge : null]}>
+        {icon ?? (
+          <Svg width={22} height={22} viewBox="0 0 24 24" fill="none">
+            <Path d="M4 7h16M4 12h10M4 17h6" stroke={textAlpha(0.4)} strokeWidth={1.7} strokeLinecap="round" />
+          </Svg>
+        )}
       </View>
-      <Text style={styles.emptyState}>{text}</Text>
+      {title ? <Text style={styles.emptyTitle}>{title}</Text> : null}
+      <Text style={[styles.emptyState, title ? styles.emptyBody : null]}>{text}</Text>
+      {children ? <View style={styles.emptyActions}>{children}</View> : null}
     </View>
   );
 }
@@ -461,6 +469,12 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderColor: colors.hairline, alignItems: 'center', justifyContent: 'center',
   },
   emptyState: { textAlign: 'center', color: textAlpha(0.45), fontSize: 13 },
+  emptyIconLarge: {
+    width: 72, height: 72, borderRadius: 24, backgroundColor: tint(colors.accent, 0.12), borderColor: tint(colors.accent, 0.3),
+  },
+  emptyTitle: { fontFamily: fonts.headingBold, fontSize: 18, color: colors.text, letterSpacing: -0.3, marginTop: 4 },
+  emptyBody: { color: textAlpha(0.55), fontSize: 13.5, lineHeight: 20, maxWidth: 280, marginTop: -4 },
+  emptyActions: { alignSelf: 'stretch', gap: 10, marginTop: 10 },
   seg: {
     flexDirection: 'row', backgroundColor: colors.surface, borderRadius: radius.pill, padding: 4,
     borderWidth: 1, borderColor: colors.hairline, alignSelf: 'flex-start',
