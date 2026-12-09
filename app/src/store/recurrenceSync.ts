@@ -27,8 +27,10 @@ export function syncSubscriptions(): void {
   const newTx: Transaction[] = [];
   let changed = false;
 
-  const subs = s.subscriptions.map((sub): Subscription => {
-    if (!sub.catId || !sub.accountId) return sub;
+  const subs = s.subscriptions.map((sub): Subscription | null => {
+    // A category is optional (the charge is then "Uncategorized"); an account
+    // isn't — the charge has to come out of something.
+    if (!sub.accountId) return sub;
     let cursor = tryFromDateStr(sub.nextDate);
     if (!cursor) return sub;
     let nextDateText = sub.nextDate;
@@ -36,23 +38,26 @@ export function syncSubscriptions(): void {
     const MAX_CATCHUP_CYCLES = 24; // safety cap, not a real limit on legitimate use
     while (cursor && cursor.getTime() <= now.getTime() && guard < MAX_CATCHUP_CYCLES) {
       newTx.push({
-        id: newId('tx'), title: sub.name, catId: sub.catId, accountId: sub.accountId,
+        id: newId('tx'), title: sub.name, catId: sub.catId ?? '', accountId: sub.accountId,
         type: 'expense', amount: sub.amount, date: toDateStr(cursor), tags: ['subscription'], profileId: 'me',
       });
       changed = true;
       const advanced = nextOccurrence(cursor, sub.cycle);
-      if (!advanced) break; // One-time/Custom — nothing to loop on
+      // One-time (or an unparseable cycle): charged once, then it's done —
+      // leaving its date in the past would charge it again every launch.
+      if (!advanced) { nextDateText = ''; break; }
       cursor = advanced;
       nextDateText = toDateStr(advanced);
       guard++;
     }
+    if (!nextDateText) return null;
     return nextDateText === sub.nextDate ? sub : { ...sub, nextDate: nextDateText };
   });
 
   if (!changed) return;
   const st = useStore.getState();
   useStore.setState({
-    subscriptions: subs,
+    subscriptions: subs.filter((x): x is Subscription => x !== null),
     transactions: st.transactions.concat(newTx),
   });
 }

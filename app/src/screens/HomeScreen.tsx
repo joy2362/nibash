@@ -6,7 +6,7 @@ import Svg, { Path } from 'react-native-svg';
 import { colors, fonts, textAlpha, tint, gradients } from '../theme';
 import { FadeIn, PressableScale, Tilt3D, Float, CountUp, useAnimatedValue } from '../components/motion';
 import {
-  monthLabel, monthShort, monthKey, monthTotals, fmtAbs, fmtSigned, dayFmt, computePie, catById, txSign, accountBalances, activeAccounts, txCategoryLabel,
+  monthLabel, monthShort, monthKey, monthTotals, fmtAbs, fmtSigned, dayFmt, computePie, catById, txDelta, budgetAmountFor, accountBalances, activeAccounts, txCategoryLabel,
 } from '../store/helpers';
 import { today, toDateStr } from '../store/now';
 import { Card, ChevronLeft, ChevronRight, ProgressBar, resolveColor, SearchIcon, IconTile, EmptyState } from '../components/primitives';
@@ -25,8 +25,8 @@ function txView(state: ReturnType<typeof useStore.getState>, t: Transaction) {
     color: cat.color,
     initial: t.title.charAt(0).toUpperCase(),
     date: dayFmt(t.date),
-    amountColor: txSign(t) > 0 ? colors.income : colors.expense,
-    amountLabel: (txSign(t) > 0 ? '+' : '−') + state.currency + fmtAbs(t.amount),
+    amountColor: txDelta(t) >= 0 ? colors.income : colors.expense,
+    amountLabel: (txDelta(t) >= 0 ? '+' : '−') + state.currency + fmtAbs(t.amount),
   };
 }
 
@@ -49,7 +49,7 @@ export function HomeScreen() {
 
   const budgetRows = s.budgets.map((b) => {
     const spent = s.transactions.filter((t) => t.type === 'expense' && t.catId === b.catId && t.date.slice(0, 7) === monthKey(off)).reduce((sum, t) => sum + t.amount, 0);
-    return { spent, amount: b.amount };
+    return { spent, amount: budgetAmountFor(s, b, off) };
   });
   const budgetSpent = budgetRows.reduce((sum, b) => sum + b.spent, 0);
   const budgetTotal = budgetRows.reduce((sum, b) => sum + b.amount, 0);
@@ -75,9 +75,12 @@ export function HomeScreen() {
   const trendLabels = last7.map((ds) => String(parseInt(ds.slice(8, 10), 10)));
 
   const pieLegend = computePie(s, off);
+  // Newest first, and within a day the most recently added first (ledger
+  // order) — same ordering as Activity.
+  const ledgerPos = new Map(s.transactions.map((t, i) => [t.id, i]));
   const recentTx = s.transactions
     .filter((t) => t.date.slice(0, 7) === monthKey(off))
-    .sort((a, b) => b.date.localeCompare(a.date))
+    .sort((a, b) => b.date.localeCompare(a.date) || ledgerPos.get(b.id)! - ledgerPos.get(a.id)!)
     .slice(0, 6)
     .map((t) => txView(s, t));
 
@@ -371,12 +374,10 @@ export function HomeScreen() {
           </View>
           <View style={styles.txList}>
             {recentTx.map((tx, i) => {
-              const editable = tx.type === 'income' || tx.type === 'expense';
               return (
                 <PressableScale
                   key={tx.id}
-                  disabled={!editable}
-                  onPress={() => editable && s.openTxModal(tx.type as 'income' | 'expense', tx.id)}
+                  onPress={() => s.openTxDetail(tx.id)}
                   style={[styles.txRow, i > 0 && styles.txRowBorder]}
                   scaleTo={0.98}
                 >

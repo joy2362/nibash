@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { useStore } from '../store/useStore';
 import { colors, fonts, textAlpha } from '../theme';
-import { catById, dayFmt, fmtAbs, txSign, txCategoryLabel } from '../store/helpers';
+import { catById, dayFmt, fmtAbs, txSign, txDelta, txCategoryLabel } from '../store/helpers';
 import { SegmentedTabs, TextField, resolveColor, EmptyState, IconTile, PrimaryButton, SecondaryButton } from '../components/primitives';
 import { FadeIn } from '../components/motion';
 import type { Transaction } from '../store/types';
@@ -56,13 +56,11 @@ export function ActivityScreen() {
           <View style={styles.groupCard}>
           {grp.items.map((t, ti) => {
             const cat = catById(s, t.catId);
-            const editable = t.type === 'income' || t.type === 'expense';
-            const sign = txSign(t);
+            const sign = txDelta(t) >= 0 ? 1 : -1;
             return (
               <Pressable
                 key={t.id}
-                disabled={!editable}
-                onPress={() => editable && s.openTxModal(t.type as 'income' | 'expense', t.id)}
+                onPress={() => s.openTxDetail(t.id)}
                 style={({ pressed }) => [styles.txRow, ti > 0 && styles.txRowBorder, pressed && { opacity: 0.6 }]}
               >
                 <IconTile color={resolveColor(cat.color)} label={t.title.charAt(0).toUpperCase()} size={40} />

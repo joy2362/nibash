@@ -1,6 +1,6 @@
 import { MONTHS } from './seed';
 import { today, fromDateStr } from './now';
-import type { AppState, Category, Account, Person, Profile, Debt, Transaction, RecurringTransaction } from './types';
+import type { AppState, Category, Account, Person, Profile, Debt, Transaction, RecurringTransaction, Budget } from './types';
 
 export function fmtAbs(n: number): string {
   n = Math.round(Math.abs(n || 0));
@@ -87,10 +87,35 @@ export function txCategoryLabel(state: AppState, t: Transaction): string {
     case 'income': case 'expense': return 'Uncategorized';
     case 'transfer': return 'Transfer';
     case 'savings_contribution': case 'savings_withdrawal': return 'Savings';
-    case 'opening_balance': return 'Opening balance';
+    case 'opening_balance': return t.title === BALANCE_ADJUSTMENT ? 'Adjustment' : 'Opening balance';
     case 'debt_lend': case 'debt_borrow': case 'debt_payment': return 'Debt';
     default: return '—';
   }
+}
+
+export const BALANCE_ADJUSTMENT = 'Balance adjustment';
+
+/** People who haven't been archived — use in pickers and lists. */
+export function activePeople(state: Pick<AppState, 'people'>): Person[] {
+  return state.people.filter((p) => !p.archived);
+}
+
+/** Key for a "this month only" budget override — pinned to the calendar
+ * month (`budgetId:YYYY-MM`), not a relative offset, so it doesn't drift. */
+export function budgetOverrideKey(budgetId: string, offset: number): string {
+  return `${budgetId}:${monthKey(offset)}`;
+}
+
+/** A budget's cap for the month at `offset`, honouring a one-month override. */
+export function budgetAmountFor(state: Pick<AppState, 'budgetOverrides'>, b: Budget, offset: number): number {
+  return state.budgetOverrides[budgetOverrideKey(b.id, offset)] ?? b.amount;
+}
+
+/** Signed effect of a transaction on its account (+ in, − out). Use this,
+ * not `txSign` alone, to render a +/− amount — an `opening_balance` or
+ * adjustment can carry a negative `amount`. */
+export function txDelta(t: Transaction): number {
+  return txSign(t) * t.amount;
 }
 
 export function personById(state: AppState, id: string | null): Person {
@@ -190,18 +215,18 @@ export function namesAreSimilar(a: string, b: string): boolean {
 export function computePieFromTx(state: AppState, expenseTx: Transaction[]) {
   const byCat: Record<string, number> = {};
   expenseTx.forEach((t) => { byCat[t.catId] = (byCat[t.catId] || 0) + t.amount; });
-  const rows = Object.keys(byCat)
+  const all = Object.keys(byCat)
     .map((id) => ({ id, amount: byCat[id] }))
-    .sort((a, b) => b.amount - a.amount)
-    .slice(0, 4);
-  const sum = rows.reduce((s, r) => s + r.amount, 0) || 1;
-  let acc = 0;
-  const legend = rows.map((r) => {
+    .sort((a, b) => b.amount - a.amount);
+  // Shares are of *all* spending; anything past the top 4 is one "Other" slice.
+  const sum = all.reduce((s, r) => s + r.amount, 0) || 1;
+  const top = all.slice(0, 4);
+  const rest = all.slice(4).reduce((s, r) => s + r.amount, 0);
+  const legend = top.map((r) => {
     const cat = catById(state, r.id);
-    const pct = Math.round((r.amount / sum) * 100);
-    acc += pct;
-    return { name: r.id ? cat.name : 'Uncategorized', color: cat.color, pct };
+    return { name: r.id ? cat.name : 'Uncategorized', color: cat.color, pct: Math.round((r.amount / sum) * 100) };
   });
+  if (rest > 0) legend.push({ name: 'Other', color: 'neutral500', pct: Math.round((rest / sum) * 100) });
   return legend;
 }
 

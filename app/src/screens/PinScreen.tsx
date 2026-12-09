@@ -33,8 +33,24 @@ function ErrorText({ text }: { text: string }) {
   return <Text style={styles.errorText}>{text}</Text>;
 }
 
+/** Seconds left on a wrong-PIN lockout, ticking down once a second. */
+function useLockoutSeconds(until: number): number {
+  const [now, setNow] = React.useState(Date.now());
+  React.useEffect(() => {
+    if (until <= Date.now()) return;
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [until]);
+  return Math.max(0, Math.ceil((until - now) / 1000));
+}
+
+function fmtWait(sec: number): string {
+  return sec >= 60 ? `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}` : `${sec}s`;
+}
+
 export function PinScreen() {
   const s = useStore();
+  const lockSec = useLockoutSeconds(s.pinLockedUntil);
 
   if (s.pinRecoveryStep === 'showKey') {
     return (
@@ -122,8 +138,10 @@ export function PinScreen() {
       <Text style={styles.title}>Welcome back</Text>
       <Text style={styles.subtitle}>Enter your PIN to unlock</Text>
       <Dots length={4} filled={s.pinEntry.length} />
-      <Keypad onPress={s.pressKey} />
-      <ErrorText text={s.pinError} />
+      <View style={lockSec > 0 && { opacity: 0.3 }} pointerEvents={lockSec > 0 ? 'none' : 'auto'}>
+        <Keypad onPress={s.pressKey} />
+      </View>
+      <ErrorText text={lockSec > 0 ? `Too many wrong PINs. Try again in ${fmtWait(lockSec)}.` : s.pinError} />
       <View style={styles.linksRow}>
         {s.biometricAvailable && s.biometricOn && (
           <GhostButton label="Use fingerprint instead" onPress={s.useFingerprint} />

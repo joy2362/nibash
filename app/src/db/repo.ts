@@ -100,7 +100,7 @@ export const profilesRepo = makeRepo<Profile>({
 });
 
 export const peopleRepo = makeRepo<Person>({
-  table: 'people', columns: ['id', 'name', 'phone', 'note'],
+  table: 'people', columns: ['id', 'name', 'phone', 'note', 'archived'], boolColumns: ['archived'],
 });
 
 export const debtsRepo = makeRepo<Debt>({
@@ -147,7 +147,7 @@ export const notesRepo = makeRepo<Note>({
 
 export const transactionsRepo = makeRepo<Transaction>({
   table: 'transactions',
-  columns: ['id', 'title', 'catId', 'accountId', 'type', 'amount', 'date', 'tags', 'profileId', 'receiptUri', 'transferDir', 'note'],
+  columns: ['id', 'title', 'catId', 'accountId', 'type', 'amount', 'date', 'tags', 'profileId', 'receiptUri', 'transferDir', 'note', 'refId'],
   jsonColumns: ['tags'],
 });
 

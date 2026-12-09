@@ -51,11 +51,17 @@ export interface Person {
   name: string;
   phone: string;
   note: string;
+  /** Soft-deleted (principle 4): hidden from pickers/lists, but old debts
+   * still resolve the name. */
+  archived?: boolean;
 }
 
 export interface DebtPayment {
   date: string;
   amount: number;
+  /** The `debt_payment` transaction this payment wrote, if it was recorded
+   * against an account — deleting that transaction removes this payment. */
+  txId?: string;
 }
 
 export interface Debt {
@@ -191,6 +197,9 @@ export interface Transaction {
   transferDir?: 'in' | 'out';
   /** Optional free-text note (PRD §8). */
   note?: string;
+  /** The goal (savings_*) or debt (debt_*) this row belongs to, so deleting
+   * the row can undo its effect on that goal/debt. Older rows lack it. */
+  refId?: string;
   /** file:// URI of an attached receipt image in the app document dir, or
    * undefined. One receipt per transaction for MVP — a full multi-attachment
    * `TransactionAttachment` entity (invoices, screenshots) is deferred. */
@@ -202,7 +211,7 @@ export type ModalKind =
   | 'account' | 'category' | 'profile' | 'person' | 'budget' | 'goal'
   | 'goalContribute' | 'goalWithdraw' | 'goalDelete' | 'bill' | 'billPay' | 'subscription'
   | 'recurring' | 'recoveryKey' | 'monthPicker' | 'confirmDelete'
-  | 'newShoppingList' | 'templatePicker' | 'shoppingCheck' | null;
+  | 'newShoppingList' | 'templatePicker' | 'shoppingCheck' | 'txDetail' | 'adjustBalance' | null;
 
 export type DashKey =
   | 'home' | 'activity' | 'search' | 'plans' | 'plansShoppingDetail'
@@ -264,6 +273,10 @@ export interface FormState {
   /** Signature (`account:amount`) of the overdraft warning the user has
    * already seen — tapping Save again with the same values goes through. */
   fOverdraftAck: string;
+  /** Shopping check-off: also record the purchase as an expense (PRD §11). */
+  fShopCreateExpense: boolean;
+  /** Balance adjustment: the entered balance is negative (owed). */
+  fAdjNegative: boolean;
   fApplyScope: 'going' | 'month';
   /** Blocking validation message for the currently open modal (e.g. a
    * duplicate Account/Category name) — cleared automatically by
@@ -341,6 +354,8 @@ export interface AppState extends FormState {
   /** The most recently deleted transaction, offered back via the Undo
    * snackbar for a few seconds. Not persisted. */
   undoTx: Transaction | null;
+  /** Wrong-PIN lockout end (ms epoch); 0 = not locked. Mirrors SecureStore. */
+  pinLockedUntil: number;
 
   budgetOverrides: Record<string, number>;
   shoppingTemplates: ShoppingTemplate[];

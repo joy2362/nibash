@@ -9,12 +9,13 @@ import {
 } from './seed';
 import {
   accById, catById, dayFmt, monthKey, personById, namesAreSimilar, activeAccounts, activeCategories,
-  accountBalances, debtRemaining, fmtAbs,
+  accountBalances, debtRemaining, fmtAbs, activePeople, budgetOverrideKey, BALANCE_ADJUSTMENT,
 } from './helpers';
 import { todayStr, today, toDateStr, fromDateStr, tryFromDateStr } from './now';
 import { nextOccurrence, parseShortDate } from './recurrence';
 import {
   hasPinSet, setPin, verifyPin, generateRecoveryKey, setRecoveryKeyHash, verifyRecoveryKeyMatch,
+  getPinLockout, recordFailedPin, clearFailedPins,
 } from '../security/pin';
 import { isBiometricAvailable, authenticateWithBiometric } from '../security/biometric';
 import { ensureNotificationPermission } from '../notifications';
@@ -57,11 +58,17 @@ function pickAccount(state: AppState, preferred?: string | null): string | null 
   return (preferred && accs.some((a) => a.id === preferred) ? preferred : accs[0]?.id) ?? null;
 }
 
-/** Default date for a new entry: today, or the 1st of the month being viewed
- * when the user has navigated to a past/future month. */
-function defaultTxDate(state: AppState): string {
-  return state.monthOffset === 0 ? todayStr() : monthKey(state.monthOffset) + '-01';
+/** Default date for a new entry — always today, even while viewing another
+ * month (PRD §8: avoid accidental backdating; the date is editable). */
+function defaultTxDate(_state: AppState): string {
+  return todayStr();
 }
+
+function newTxId(): string {
+  return 'tx' + Date.now() + Math.random().toString(36).slice(2, 6);
+}
+
+const SHOPPING_CATEGORY_HINT = /grocer|bazar|bazaar|shopping|food/i;
 
 function defaultProfileId(state: AppState): string | null {
   return state.profiles.find((p) => p.id === 'me')?.id ?? state.profiles[0]?.id ?? null;
@@ -92,6 +99,7 @@ function resetForm(state: AppState): FormState {
     fBillAmountVaries: false, fBillReminder: '3 days before', fDueDate: todayStr(),
     fDebtReminderDate: '', fReceiptUri: '', fApplyScope: 'going', formError: '',
     fTxDate: defaultTxDate(state), fNote: '', fDebtAccId: '', fOverdraftAck: '',
+    fShopCreateExpense: true, fAdjNegative: false,
   };
 }
 
@@ -102,7 +110,8 @@ async function proceedPastSplash(set: (partial: Partial<Store>) => void, get: ()
   const s = get();
   if (!s.pinLockOn) { set({ screen: 'dash' }); return; }
   const alreadySet = await hasPinSet();
-  set({ screen: 'pin', pinRecoveryStep: alreadySet ? null : 'setup', pinEntry: '', pinError: '' });
+  const lock = await getPinLockout();
+  set({ screen: 'pin', pinRecoveryStep: alreadySet ? null : 'setup', pinEntry: '', pinError: '', pinLockedUntil: lock.lockedUntil });
 }
 
 interface Actions {
@@ -217,6 +226,12 @@ interface Actions {
 
   saveTransaction: () => void;
   deleteTransaction: () => void;
+  openTxDetail: (id: string) => void;
+  deleteLedgerTx: () => void;
+  openEditDebt: () => void;
+  deleteDebt: () => void;
+  openAdjustBalance: () => void;
+  lockApp: () => Promise<void>;
   undoDelete: () => void;
   dismissUndo: () => void;
   quickAddCategory: (name: string) => void;
@@ -283,6 +298,7 @@ const initialState: AppState = {
   fBillAmountVaries: false, fBillReminder: '3 days before', fDueDate: '', fDebtReminderDate: '', fReceiptUri: '',
   fApplyScope: 'going', formError: '',
   fTxDate: '', fNote: '', fDebtAccId: '', fOverdraftAck: '', undoTx: null,
+  fShopCreateExpense: true, fAdjNegative: false, pinLockedUntil: 0,
   txFilter: 'all', txSearch: '', searchQuery: '', tagFilter: null,
   plansTab: 'lists', activeListId: null, catTab: 'expense', debtsTab: 'debts',
   activeDebtId: null, activePersonId: null, activeAccountId: null, calSelectedDate: null,
@@ -378,20 +394,26 @@ export const useStore = create<Store>((set, get) => ({
     if (k === '') return;
     if (k === '⌫') { set((s) => ({ pinEntry: s.pinEntry.slice(0, -1), pinError: '' })); return; }
     const s = get();
+    if (s.pinLockedUntil > Date.now()) return;
     if (s.pinEntry.length >= 4) return;
     const next = s.pinEntry + k;
     set({ pinEntry: next, pinError: '' });
     if (next.length === 4) {
       setTimeout(async () => {
         const ok = await verifyPin(next);
-        if (ok) set({ screen: 'dash', pinEntry: '' });
-        else set({ pinEntry: '', pinError: 'Incorrect PIN' });
+        if (ok) {
+          await clearFailedPins();
+          set({ screen: 'dash', pinEntry: '', pinLockedUntil: 0 });
+        } else {
+          const lock = await recordFailedPin();
+          set({ pinEntry: '', pinError: 'Incorrect PIN', pinLockedUntil: lock.lockedUntil });
+        }
       }, 200);
     }
   },
   useFingerprint: async () => {
     const ok = await authenticateWithBiometric();
-    if (ok) set({ screen: 'dash', pinError: '' });
+    if (ok) { await clearFailedPins(); set({ screen: 'dash', pinError: '', pinLockedUntil: 0 }); }
   },
   openForgotPin: () => {
     const s = get();
@@ -408,7 +430,7 @@ export const useStore = create<Store>((set, get) => ({
     const s = get();
     if (s.recoveryOption === 'biometric') {
       const ok = await authenticateWithBiometric();
-      if (ok) set({ screen: 'dash', pinRecoveryStep: null, pinError: '' });
+      if (ok) { await clearFailedPins(); set({ screen: 'dash', pinRecoveryStep: null, pinError: '', pinLockedUntil: 0 }); }
       else set({ pinError: 'Biometric authentication failed' });
       return;
     }
@@ -437,7 +459,8 @@ export const useStore = create<Store>((set, get) => ({
           await setRecoveryKeyHash(key);
           set({ pinRecoveryStep: 'showKey', newRecoveryKeyText: key, newPinEntry: '' });
         } else {
-          set({ screen: 'dash', pinRecoveryStep: null, pinEntry: '', newPinEntry: '' });
+          await clearFailedPins();
+          set({ screen: 'dash', pinRecoveryStep: null, pinEntry: '', newPinEntry: '', pinLockedUntil: 0 });
         }
       }, 350);
     }
@@ -626,13 +649,15 @@ export const useStore = create<Store>((set, get) => ({
   deletePerson: () => {
     const s = get();
     const p = personById(s, s.activePersonId);
-    const outstanding = s.debts.filter((d) => d.personId === p.id).reduce((sum, d) => sum + (d.original - d.payments.reduce((a, pm) => a + pm.amount, 0)), 0);
-    if (outstanding !== 0) {
-      get().askDelete(`Can't delete "${p.name}"`, `This person has an outstanding balance of ${s.currency}${Math.abs(outstanding)}. Settle or reassign their debts first.`, null, null);
+    const theirs = s.debts.filter((d) => d.personId === p.id);
+    const outstanding = theirs.reduce((sum, d) => sum + debtRemaining(d), 0);
+    if (outstanding > 0.005) {
+      get().askDelete(`Can't delete "${p.name}"`, `There's still ${s.currency}${fmtAbs(outstanding)} outstanding with ${p.name}. Settle their debts first.`, null, null);
       return;
     }
-    get().askDelete(`Delete "${p.name}"?`, 'This removes them from your People list.', null, () => {
-      set((st) => ({ people: st.people.filter((x) => x.id !== p.id), modal: null, dash: 'moreDebts', debtsTab: 'people' }));
+    // Archived, not removed (principle 4) — settled debts keep the name.
+    get().askDelete(`Delete "${p.name}"?`, theirs.length ? 'They’ll be hidden from your People list. Their settled debts stay in your history.' : 'This removes them from your People list.', null, () => {
+      set((st) => ({ people: st.people.map((x) => (x.id === p.id ? { ...x, archived: true } : x)), modal: null, dash: 'moreDebts', debtsTab: 'people' }));
     });
   },
   openAddBudget: () => set((s) => ({ ...resetForm(s), modal: 'budget', modalMode: 'add' })),
@@ -646,7 +671,7 @@ export const useStore = create<Store>((set, get) => ({
     const b = s.budgets.find((x) => x.id === s.editId);
     if (!b) return;
     const cat = catById(s, b.catId);
-    get().askDelete(`Delete "${cat.name}" budget?`, `This removes the ${s.currency}${b.amount}/month cap going forward. Past months' history is kept.`, null, () => {
+    get().askDelete(`Delete "${cat.name}" budget?`, `This removes the ${s.currency}${fmtAbs(b.amount)}/month cap going forward. Past months' history is kept.`, null, () => {
       set((st) => ({ budgets: st.budgets.filter((x) => x.id !== b.id), modal: null }));
     });
   },
@@ -671,15 +696,25 @@ export const useStore = create<Store>((set, get) => ({
     if (s.goalDeleteChoice === 'return') {
       const accId = s.goalDeleteAccountId!;
       set((st) => ({
-        transactions: g.saved > 0
-          ? st.transactions.concat([{ id: 'tx' + Date.now(), title: `${g.name} (goal returned)`, catId: '', accountId: accId, type: 'savings_withdrawal', amount: g.saved, date: todayStr(), tags: [], profileId: 'me' }])
+        transactions: g.saved > 0 && accId
+          ? st.transactions.concat([{ id: newTxId(), title: `${g.name} (goal returned)`, catId: '', accountId: accId, type: 'savings_withdrawal', amount: g.saved, date: todayStr(), tags: [], profileId: 'me', refId: g.id }])
           : st.transactions,
         goals: st.goals.filter((x) => x.id !== g.id), modal: null,
       }));
     } else {
+      // The saved money already left its account when it was contributed,
+      // so a write-off releases it back (savings_withdrawal) and spends it
+      // (expense) on the same account: the account nets to zero and the
+      // spend still counts in expense totals. A lone expense would take it
+      // out of the account a second time.
+      const accId = pickAccount(s, s.goalDeleteAccountId);
+      const base = newTxId();
       set((st) => ({
-        transactions: g.saved > 0
-          ? st.transactions.concat([{ id: 'tx' + Date.now(), title: `${g.name} (goal write-off)`, catId: s.goalDeleteCategoryId!, accountId: pickAccount(st) ?? '', type: 'expense', amount: g.saved, date: todayStr(), tags: [], profileId: 'me' }])
+        transactions: g.saved > 0 && accId
+          ? st.transactions.concat([
+              { id: base + '_rel', title: `${g.name} (goal released)`, catId: '', accountId: accId, type: 'savings_withdrawal', amount: g.saved, date: todayStr(), tags: [], profileId: 'me', refId: g.id },
+              { id: base + '_exp', title: `${g.name} (goal write-off)`, catId: s.goalDeleteCategoryId ?? '', accountId: accId, type: 'expense', amount: g.saved, date: todayStr(), tags: [], profileId: 'me' },
+            ])
           : st.transactions,
         goals: st.goals.filter((x) => x.id !== g.id), modal: null,
       }));
@@ -710,7 +745,14 @@ export const useStore = create<Store>((set, get) => ({
     const sub = s.subscriptions.find((x) => x.id === subId)!;
     set({ ...resetForm(s), modal: 'subscription', modalMode: 'edit', editId: sub.id, fTitle: sub.name, fAmount: String(sub.amount), fRepeat: sub.cycle, fDueDate: sub.nextDate, fCatId: sub.catId ?? null, fAccId: pickAccount(s, sub.accountId) });
   },
-  cancelSubscription: () => set((s) => ({ subscriptions: s.subscriptions.filter((x) => x.id !== s.editId), modal: null })),
+  cancelSubscription: () => {
+    const s = get();
+    const sub = s.subscriptions.find((x) => x.id === s.editId);
+    if (!sub) return;
+    get().askDelete(`Cancel "${sub.name}"?`, 'No more charges will be logged for it. Charges already recorded stay in your history.', null, () => {
+      set((st) => ({ subscriptions: st.subscriptions.filter((x) => x.id !== sub.id), modal: null }));
+    });
+  },
   openAddRecurring: () => set((s) => ({ ...resetForm(s), modal: 'recurring', modalMode: 'add', fDueDate: toDateStr(nextOccurrence(today(), 'Monthly') ?? today()) })),
   editRecurring: (id) => {
     const s = get();
@@ -718,7 +760,14 @@ export const useStore = create<Store>((set, get) => ({
     if (!r) return;
     set({ ...resetForm(s), modal: 'recurring', modalMode: 'edit', editId: r.id, fTitle: r.title, fAmount: String(r.amount), fRecurringType: r.type, fCatId: r.catId, fAccId: pickAccount(s, r.accountId), fRepeat: r.repeat, fDueDate: r.nextDate });
   },
-  deleteRecurringTx: () => set((s) => ({ recurringTransactions: s.recurringTransactions.filter((x) => x.id !== s.editId), modal: null })),
+  deleteRecurringTx: () => {
+    const s = get();
+    const r = s.recurringTransactions.find((x) => x.id === s.editId);
+    if (!r) return;
+    get().askDelete(`Delete "${r.title}"?`, 'You won’t be reminded about it any more. Entries already added stay in your history.', null, () => {
+      set((st) => ({ recurringTransactions: st.recurringTransactions.filter((x) => x.id !== r.id), modal: null }));
+    });
+  },
   skipRecurringTx: (id) => {
     const s = get();
     const r = s.recurringTransactions.find((x) => x.id === id);
@@ -734,7 +783,7 @@ export const useStore = create<Store>((set, get) => ({
     const dueDate = fromDateStr(r.nextDate);
     const advanced = nextOccurrence(dueDate, r.repeat);
     set({
-      transactions: s.transactions.concat([{ id: 'tx' + Date.now(), title: r.title, catId: r.catId, accountId: r.accountId, type: r.type, amount: r.amount, date: r.nextDate, tags: ['recurring'], profileId: 'me' }]),
+      transactions: s.transactions.concat([{ id: newTxId(), title: r.title, catId: r.catId, accountId: r.accountId, type: r.type, amount: r.amount, date: r.nextDate, tags: ['recurring'], profileId: 'me' }]),
       recurringTransactions: advanced
         ? s.recurringTransactions.map((x) => (x.id === id ? { ...x, nextDate: toDateStr(advanced) } : x))
         : s.recurringTransactions.filter((x) => x.id !== id),
@@ -767,6 +816,10 @@ export const useStore = create<Store>((set, get) => ({
     const needsAccount: ModalKind[] = ['expense', 'income', 'goalContribute', 'goalWithdraw', 'bill', 'subscription', 'recurring'];
     if (needsAccount.includes(s.modal) && accs.length === 0) return fail('Add an account first.');
     if (s.modal === 'transfer' && accs.length < 2) return fail('Add a second account to make a transfer.');
+    if (s.modal === 'shoppingItem' && !s.shoppingLists.some((l) => l.id === s.fShoppingListId)) {
+      return fail(s.shoppingLists.length ? 'Choose a list.' : 'Create a shopping list first (Plans → Lists).');
+    }
+    if (s.modal === 'adjustBalance' && !s.fAmount.trim()) return fail('Enter the balance the account actually has.');
     if (s.modal === 'budget' && s.modalMode === 'add' && activeCategories(s, 'expense').length === 0) return fail('Add an expense category first.');
 
     // Amount validation — every money-moving form needs a positive amount
@@ -802,7 +855,7 @@ export const useStore = create<Store>((set, get) => ({
         if (prev?.receiptUri && prev.receiptUri !== receiptUri) deleteReceiptFile(prev.receiptUri);
         set({ transactions: s.transactions.map((t) => (t.id === s.editId ? { ...t, amount: amt, title: s.fTitle.trim() || t.title, catId: s.fCatId ?? t.catId, accountId: s.fAccId!, tags, profileId, receiptUri, date, note } : t)), modal: null });
       } else {
-        const id = 'tx' + Date.now();
+        const id = newTxId();
         set({ transactions: s.transactions.concat([{ id, title: s.fTitle.trim() || (s.modal === 'income' ? 'Income' : 'Expense'), catId: s.fCatId || '', accountId: s.fAccId, type: s.modal, amount: amt, date, tags, profileId, receiptUri, note }]), modal: null });
       }
     } else if (s.modal === 'transfer') {
@@ -813,12 +866,23 @@ export const useStore = create<Store>((set, get) => ({
       if (overdraft(fromId, amt)) return;
       const fromAcc = accById(s, fromId);
       const toAcc = accById(s, toId);
-      const pairId = 'tx' + Date.now();
+      const pairId = newTxId();
       set({
         transactions: s.transactions.concat([
           { id: pairId + '_out', title: `Transfer to ${toAcc.name}`, catId: '', accountId: fromId, type: 'transfer', transferDir: 'out', amount: amt, date: todayStr(), tags: [], profileId: 'me' },
           { id: pairId + '_in', title: `Transfer from ${fromAcc.name}`, catId: '', accountId: toId, type: 'transfer', transferDir: 'in', amount: amt, date: todayStr(), tags: [], profileId: 'me' },
         ]),
+        modal: null,
+      });
+    } else if (s.modal === 'debt' && s.modalMode === 'edit') {
+      const debt = s.debts.find((d) => d.id === s.editId);
+      if (!debt) { set({ modal: null }); return; }
+      const paid = debt.original - debtRemaining(debt);
+      if (amt + 0.005 < paid) return fail(`${s.currency}${fmtAbs(paid)} has already been paid — the amount can't be less than that.`);
+      set({
+        debts: s.debts.map((d) => (d.id === debt.id ? { ...d, original: amt, reminderDate: s.fDebtReminderDate || undefined } : d)),
+        // Keep the account entry that recorded the loan in step with it.
+        transactions: s.transactions.map((t) => (t.refId === debt.id && (t.type === 'debt_lend' || t.type === 'debt_borrow') ? { ...t, amount: amt } : t)),
         modal: null,
       });
     } else if (s.modal === 'debt') {
@@ -837,8 +901,8 @@ export const useStore = create<Store>((set, get) => ({
         debts: s.debts.concat([{ id: debtId, personId, direction: s.fDebtDirection, original: amt, payments: [], reminderDate: s.fDebtReminderDate || undefined, accountId: accId || undefined }]),
         transactions: accId
           ? s.transactions.concat([{
-              id: 'tx' + Date.now(), title: s.fDebtDirection === 'owed' ? `Lent to ${who}` : `Borrowed from ${who}`, catId: '', accountId: accId,
-              type: s.fDebtDirection === 'owed' ? 'debt_lend' : 'debt_borrow', amount: amt, date: todayStr(), tags: [], profileId: 'me',
+              id: newTxId(), title: s.fDebtDirection === 'owed' ? `Lent to ${who}` : `Borrowed from ${who}`, catId: '', accountId: accId,
+              type: s.fDebtDirection === 'owed' ? 'debt_lend' : 'debt_borrow', amount: amt, date: todayStr(), tags: [], profileId: 'me', refId: debtId,
             }])
           : s.transactions,
         modal: null,
@@ -854,12 +918,13 @@ export const useStore = create<Store>((set, get) => ({
       // Paying back what I owe is an outflow; being repaid is an inflow.
       if (accId && debt.direction === 'owe' && overdraft(accId, amt)) return;
       const who = personById(s, debt.personId).name;
+      const txId = accId ? newTxId() : undefined;
       set({
-        debts: s.debts.map((d) => (d.id === debt.id ? { ...d, payments: d.payments.concat([{ date: dayFmt(todayStr()), amount: amt }]) } : d)),
+        debts: s.debts.map((d) => (d.id === debt.id ? { ...d, payments: d.payments.concat([{ date: dayFmt(todayStr()), amount: amt, txId }]) } : d)),
         transactions: accId
           ? s.transactions.concat([{
-              id: 'tx' + Date.now(), title: debt.direction === 'owe' ? `Paid ${who}` : `Repaid by ${who}`, catId: '', accountId: accId,
-              type: 'debt_payment', transferDir: debt.direction === 'owe' ? 'out' : 'in', amount: amt, date: todayStr(), tags: [], profileId: 'me',
+              id: txId!, title: debt.direction === 'owe' ? `Paid ${who}` : `Repaid by ${who}`, catId: '', accountId: accId,
+              type: 'debt_payment', transferDir: debt.direction === 'owe' ? 'out' : 'in', amount: amt, date: todayStr(), tags: [], profileId: 'me', refId: debt.id,
             }])
           : s.transactions,
         modal: null,
@@ -877,8 +942,10 @@ export const useStore = create<Store>((set, get) => ({
           // Starting balance is a real opening_balance transaction, not a
           // raw field (principle 6) — see helpers.ts's accountBalances. A
           // zero starting balance needs no row.
+          // A credit card's starting figure is what's owed on it, so it's
+          // stored as a negative balance.
           transactions: amt !== 0
-            ? s.transactions.concat([{ id: 'tx' + Date.now(), title: 'Opening balance', catId: '', accountId: newAccId, type: 'opening_balance', amount: amt, date: todayStr(), tags: [], profileId: 'me' }])
+            ? s.transactions.concat([{ id: newTxId(), title: 'Opening balance', catId: '', accountId: newAccId, type: 'opening_balance', amount: s.fAccountType === 'Credit card' ? -Math.abs(amt) : amt, date: todayStr(), tags: [], profileId: 'me' }])
             : s.transactions,
           modal: null,
         });
@@ -904,7 +971,7 @@ export const useStore = create<Store>((set, get) => ({
       if (s.modalMode === 'edit') {
         if (s.fApplyScope === 'month') {
           const ov = { ...s.budgetOverrides };
-          ov[s.editId + ':' + s.monthOffset] = amt;
+          ov[budgetOverrideKey(s.editId!, s.monthOffset)] = amt;
           set({ budgetOverrides: ov, modal: null });
         } else {
           set({ budgets: s.budgets.map((b) => (b.id === s.editId ? { ...b, amount: amt, alertThreshold: parseAlertPct(s.fAlertPct) } : b)), modal: null });
@@ -923,7 +990,7 @@ export const useStore = create<Store>((set, get) => ({
       if (overdraft(accId, amt)) return;
       set({
         goals: s.goals.map((x) => (x.id === s.editId ? { ...x, saved: x.saved + amt } : x)),
-        transactions: s.transactions.concat([{ id: 'tx' + Date.now(), title: `${g?.name ?? 'Goal'} (contribution)`, catId: '', accountId: accId, type: 'savings_contribution', amount: amt, date: todayStr(), tags: [], profileId: 'me' }]),
+        transactions: s.transactions.concat([{ id: newTxId(), title: `${g?.name ?? 'Goal'} (contribution)`, catId: '', accountId: accId, type: 'savings_contribution', amount: amt, date: todayStr(), tags: [], profileId: 'me', refId: s.editId ?? undefined }]),
         modal: null,
       });
     } else if (s.modal === 'goalWithdraw') {
@@ -933,7 +1000,7 @@ export const useStore = create<Store>((set, get) => ({
       const accId = pickAccount(s, s.fAccId)!;
       set({
         goals: s.goals.map((x) => (x.id === g.id ? { ...x, saved: x.saved - amt } : x)),
-        transactions: s.transactions.concat([{ id: 'tx' + Date.now(), title: `${g.name} (withdrawal)`, catId: '', accountId: accId, type: 'savings_withdrawal', amount: amt, date: todayStr(), tags: [], profileId: 'me' }]),
+        transactions: s.transactions.concat([{ id: newTxId(), title: `${g.name} (withdrawal)`, catId: '', accountId: accId, type: 'savings_withdrawal', amount: amt, date: todayStr(), tags: [], profileId: 'me', refId: g.id }]),
         modal: null,
       });
     } else if (s.modal === 'bill') {
@@ -951,7 +1018,7 @@ export const useStore = create<Store>((set, get) => ({
           ? (advanced ? { ...x, dueDate: toDateStr(advanced), paid: false } : { ...x, paid: true })
           : x)),
         transactions: b
-          ? s.transactions.concat([{ id: 'tx' + Date.now(), title: b.name, catId: b.catId, accountId: accId, type: 'expense', amount: amt, date: todayStr(), tags: [], profileId: 'me' }])
+          ? s.transactions.concat([{ id: newTxId(), title: b.name, catId: b.catId, accountId: accId, type: 'expense', amount: amt, date: todayStr(), tags: [], profileId: 'me' }])
           : s.transactions,
         modal: null,
       });
@@ -978,6 +1045,20 @@ export const useStore = create<Store>((set, get) => ({
           modal: null,
         });
       }
+    } else if (s.modal === 'adjustBalance') {
+      const acc = accById(s, s.activeAccountId);
+      if (!acc.id) { set({ modal: null }); return; }
+      const raw = Math.abs(parseFloat(s.fAmount) || 0);
+      const target = s.fAdjNegative ? -raw : raw;
+      const current = accountBalances(s)[acc.id] ?? 0;
+      const diff = Math.round((target - current) * 100) / 100;
+      if (Math.abs(diff) < 0.005) return fail('That already matches the current balance.');
+      // A signed opening_balance-type row (the one type whose amount may be
+      // negative) — keeps the ledger auditable instead of editing a balance.
+      set({
+        transactions: s.transactions.concat([{ id: newTxId(), title: BALANCE_ADJUSTMENT, catId: '', accountId: acc.id, type: 'opening_balance', amount: diff, date: todayStr(), tags: [], profileId: 'me' }]),
+        modal: null,
+      });
     } else {
       set({ modal: null });
     }
@@ -1010,11 +1091,90 @@ export const useStore = create<Store>((set, get) => ({
     if (tx.receiptUri) deleteReceiptFile(tx.receiptUri);
     set({ undoTx: null });
   },
+  openTxDetail: (id) => {
+    const s = get();
+    const t = s.transactions.find((x) => x.id === id);
+    if (!t) return;
+    if (t.type === 'income' || t.type === 'expense') { get().openTxModal(t.type, id); return; }
+    set({ ...resetForm(s), modal: 'txDetail', modalMode: 'edit', editId: id });
+  },
+  // Deletes a non-income/expense row and undoes its side effect: both legs
+  // of a transfer go together, a savings move adjusts its goal, a debt
+  // payment comes off its debt. Rows that predate `refId` links, and the row
+  // that opened a debt, are refused with a pointer to the right place.
+  deleteLedgerTx: () => {
+    const s = get();
+    const t = s.transactions.find((x) => x.id === s.editId);
+    if (!t) { set({ modal: null }); return; }
+    const isSavings = t.type === 'savings_contribution' || t.type === 'savings_withdrawal';
+    if (t.type === 'debt_lend' || t.type === 'debt_borrow') {
+      return set({ formError: 'This entry opened a debt — delete the debt itself (Debts → the debt → Edit) to remove it.' });
+    }
+    if ((isSavings || t.type === 'debt_payment') && !t.refId) {
+      return set({ formError: isSavings
+        ? 'This older entry isn’t linked to its goal. Use Withdraw/Add money on the goal to correct it instead.'
+        : 'This older entry isn’t linked to its debt, so it can’t be removed here.' });
+    }
+    const pair = t.type === 'transfer' ? t.id.replace(/_(out|in)$/, '') : null;
+    const ids = new Set(pair && pair !== t.id ? [pair + '_out', pair + '_in'] : [t.id]);
+    const what = t.type === 'transfer' ? 'Both sides of this transfer will be removed.'
+      : isSavings ? 'The goal’s saved amount will be adjusted to match.'
+      : t.type === 'debt_payment' ? 'The payment will be removed from the debt too.'
+      : 'The account balance will change to match.';
+    get().askDelete(`Delete "${t.title}"?`, `${s.currency}${fmtAbs(t.amount)} on ${dayFmt(t.date)}. ${what}`, null, () => {
+      set((st) => ({
+        transactions: st.transactions.filter((x) => !ids.has(x.id)),
+        goals: isSavings
+          ? st.goals.map((g) => (g.id === t.refId ? { ...g, saved: Math.max(0, g.saved + (t.type === 'savings_contribution' ? -t.amount : t.amount)) } : g))
+          : st.goals,
+        debts: t.type === 'debt_payment'
+          ? st.debts.map((d) => (d.id === t.refId ? { ...d, payments: d.payments.filter((p) => p.txId !== t.id) } : d))
+          : st.debts,
+        modal: null, editId: null,
+      }));
+    });
+  },
+  openEditDebt: () => {
+    const s = get();
+    const d = s.debts.find((x) => x.id === s.activeDebtId);
+    if (!d) return;
+    set({ ...resetForm(s), modal: 'debt', modalMode: 'edit', editId: d.id, fAmount: String(d.original), fDebtDirection: d.direction, fDebtPersonId: d.personId, fDebtReminderDate: /^\d{4}-\d{2}-\d{2}$/.test(d.reminderDate ?? '') ? d.reminderDate! : '' });
+  },
+  deleteDebt: () => {
+    const s = get();
+    const d = s.debts.find((x) => x.id === s.editId);
+    if (!d) return;
+    const linked = s.transactions.filter((t) => t.refId === d.id).length;
+    const who = personById(s, d.personId).name;
+    get().askDelete(`Delete debt with ${who}?`, linked
+      ? `This removes the debt, its payment history and its ${linked} account entr${linked === 1 ? 'y' : 'ies'}, so account balances change back.`
+      : 'This removes the debt and its payment history.', null, () => {
+      set((st) => ({
+        debts: st.debts.filter((x) => x.id !== d.id),
+        transactions: st.transactions.filter((t) => t.refId !== d.id),
+        modal: null, dash: 'moreDebts', debtsTab: 'debts', activeDebtId: null,
+      }));
+    });
+  },
+  openAdjustBalance: () => {
+    const s = get();
+    const acc = accById(s, s.activeAccountId);
+    const bal = accountBalances(s)[acc.id] ?? 0;
+    set({ ...resetForm(s), modal: 'adjustBalance', modalMode: 'add', fAmount: String(Math.abs(Math.round(bal * 100) / 100)), fAdjNegative: bal < 0 });
+  },
+  // Called when the app returns from the background (App.tsx) — sends a
+  // locked-enabled app back to the PIN screen.
+  lockApp: async () => {
+    const s = get();
+    if (!s.pinLockOn || s.screen !== 'dash' || !(await hasPinSet())) return;
+    const lock = await getPinLockout();
+    set({ screen: 'pin', pinRecoveryStep: null, pinEntry: '', pinError: '', fabOpen: false, pinLockedUntil: lock.lockedUntil });
+  },
   quickAddCategory: (name) => {
     const s = get();
     const clean = name.trim();
     if (!clean) return;
-    const type = s.modal === 'income' ? 'income' : 'expense';
+    const type = s.modal === 'income' || (s.modal === 'recurring' && s.fRecurringType === 'income') ? 'income' : 'expense';
     const existing = activeCategories(s, type).find((c) => c.name.trim().toLowerCase() === clean.toLowerCase());
     if (existing) { set({ fCatId: existing.id, formError: '' }); return; }
     const id = 'cat' + Date.now();
@@ -1124,7 +1284,8 @@ export const useStore = create<Store>((set, get) => ({
       set({ shoppingLists: s.shoppingLists.map((l) => (l.id !== listId ? l : { ...l, items: l.items.map((it) => (it.id === itemId ? { ...it, checked: false } : it)) })) });
       return;
     }
-    set({ modal: 'shoppingCheck', fShoppingCheckListId: listId, fShoppingCheckItemId: itemId, fAmount: '' });
+    const shopCat = activeCategories(s, 'expense').find((c) => SHOPPING_CATEGORY_HINT.test(c.name));
+    set({ ...resetForm(s), modal: 'shoppingCheck', fShoppingCheckListId: listId, fShoppingCheckItemId: itemId, fAmount: '', fCatId: shopCat?.id ?? null });
   },
   sameAsEstimated: () => {
     const s = get();
@@ -1135,7 +1296,18 @@ export const useStore = create<Store>((set, get) => ({
   confirmShoppingCheck: () => {
     const s = get();
     const amt = parseFloat(s.fAmount) || 0;
-    set({ shoppingLists: s.shoppingLists.map((l) => (l.id !== s.fShoppingCheckListId ? l : { ...l, items: l.items.map((it) => (it.id === s.fShoppingCheckItemId ? { ...it, checked: true, actualPrice: amt } : it)) })), modal: null });
+    // Actual price is required (PRD §10) — it's what the expense records.
+    if (!(amt > 0)) { set({ formError: 'Enter what you actually paid.' }); return; }
+    const item = s.shoppingLists.find((l) => l.id === s.fShoppingCheckListId)?.items.find((it) => it.id === s.fShoppingCheckItemId);
+    const accId = s.fShopCreateExpense ? pickAccount(s, s.fAccId) : null;
+    if (s.fShopCreateExpense && !accId) { set({ formError: 'Add an account first, or turn off “Record as expense”.' }); return; }
+    set({
+      shoppingLists: s.shoppingLists.map((l) => (l.id !== s.fShoppingCheckListId ? l : { ...l, items: l.items.map((it) => (it.id === s.fShoppingCheckItemId ? { ...it, checked: true, actualPrice: amt } : it)) })),
+      transactions: accId
+        ? s.transactions.concat([{ id: newTxId(), title: item?.name || 'Shopping', catId: s.fCatId || '', accountId: accId, type: 'expense', amount: amt, date: todayStr(), tags: ['shopping'], profileId: defaultProfileId(s) || 'me' }])
+        : s.transactions,
+      modal: null,
+    });
   },
   deleteNote: (id) => set((s) => ({ notesList: s.notesList.filter((n) => n.id !== id) })),
   addNote: () => {

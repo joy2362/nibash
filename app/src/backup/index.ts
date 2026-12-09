@@ -7,7 +7,7 @@ import Utf8 from 'crypto-js/enc-utf8';
 
 import { useStore } from '../store/useStore';
 import type { AppState } from '../store/types';
-import { catById, accById, monthTx, monthTotals, monthLabel, fmtAbs } from '../store/helpers';
+import { catById, accById, monthTx, monthTotals, monthLabel, fmtAbs, txDelta, txCategoryLabel } from '../store/helpers';
 import { verifyRecoveryKeyMatch } from '../security/pin';
 import {
   accountsRepo, categoriesRepo, profilesRepo, peopleRepo, debtsRepo, billsRepo,
@@ -183,17 +183,21 @@ export async function exportJson(): Promise<void> {
 export async function exportCsv(): Promise<void> {
   const s = useStore.getState();
   const esc = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-  const rows = [['Date', 'Type', 'Title', 'Category', 'Account', 'Profile', 'Tags', 'Amount'].join(',')];
+  // Amount is the signed effect on the account (txDelta), so money coming in
+  // — transfers in, savings withdrawals, borrowing, opening balances — is
+  // positive, not just income.
+  const rows = [['Date', 'Type', 'Title', 'Category', 'Account', 'Profile', 'Tags', 'Note', 'Amount'].join(',')];
   for (const t of [...s.transactions].sort((a, b) => a.date.localeCompare(b.date))) {
     rows.push([
       t.date,
       t.type,
       esc(t.title),
-      esc(catById(s, t.catId).name),
+      esc(txCategoryLabel(s, t)),
       esc(accById(s, t.accountId).name),
       esc(s.profiles.find((p) => p.id === t.profileId)?.name ?? ''),
       esc(t.tags.join(' ')),
-      String(t.type === 'income' ? t.amount : -t.amount),
+      esc(t.note ?? ''),
+      String(txDelta(t)),
     ].join(','));
   }
   await writeAndShare(`nibash-transactions-${stamp()}.csv`, rows.join('\n'), 'text/csv', 'Export transactions as CSV');
@@ -208,7 +212,7 @@ export async function exportPdf(): Promise<void> {
   const byCat: Record<string, number> = {};
   tx.forEach((t) => { byCat[t.catId] = (byCat[t.catId] || 0) + t.amount; });
   const legend = Object.entries(byCat).sort((a, b) => b[1] - a[1])
-    .map(([id, amt]) => `<tr><td>${catById(s, id).name}</td><td style="text-align:right">${s.currency}${fmtAbs(amt)}</td></tr>`)
+    .map(([id, amt]) => `<tr><td>${id ? catById(s, id).name : 'Uncategorized'}</td><td style="text-align:right">${s.currency}${fmtAbs(amt)}</td></tr>`)
     .join('');
 
   const html = `

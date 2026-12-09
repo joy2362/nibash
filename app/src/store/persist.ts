@@ -5,7 +5,7 @@ import {
   shoppingTemplatesRepo, notesRepo, transactionsRepo, settingsRepo, readLegacyAccountBalances,
 } from '../db/repo';
 import { seedProfiles, seedWidgets } from './seed';
-import { txSign } from './helpers';
+import { txSign, budgetOverrideKey } from './helpers';
 import { todayStr, fromDateStr, toDateStr } from './now';
 import type { AppState, Account, Transaction } from './types';
 
@@ -58,6 +58,22 @@ function earliestDateMinusOne(transactions: Transaction[]): string {
 
 let hydrated = false;
 let unsubscribe: (() => void) | null = null;
+
+/** Older builds keyed "this month only" budget overrides by a month offset
+ * relative to *today* (`budgetId:-1`), which silently pointed at a different
+ * month every month. Re-key them to the calendar month they currently mean
+ * (`budgetId:YYYY-MM`). Returns the same object when there's nothing to do. */
+function migrateBudgetOverrideKeys(ov: Record<string, number>): Record<string, number> {
+  const keys = Object.keys(ov);
+  if (!keys.some((k) => /:-?\d+$/.test(k) && !/:\d{4}-\d{2}$/.test(k))) return ov;
+  const out: Record<string, number> = {};
+  for (const k of keys) {
+    const m = k.match(/^(.*):(-?\d+)$/);
+    if (m && !/:\d{4}-\d{2}$/.test(k)) out[budgetOverrideKey(m[1], parseInt(m[2], 10))] = ov[k];
+    else out[k] = ov[k];
+  }
+  return out;
+}
 
 /** Loads persisted data into the store on boot, seeding the database with the
  * sample dataset on a genuinely first run so the out-of-box experience is
@@ -112,12 +128,14 @@ export async function hydrateStore(): Promise<boolean> {
     const finalTransactions = ledgerTransactions.some((t) => !t.profileId)
       ? ledgerTransactions.map((t) => (t.profileId ? t : { ...t, profileId: 'me' }))
       : ledgerTransactions;
+    const finalOverrides = migrateBudgetOverrideKeys(budgetOverrides);
     useStore.setState({
       accounts, categories, profiles, people, debts, bills, subscriptions, recurringTransactions, goals, budgets,
-      budgetOverrides, shoppingLists, shoppingTemplates, notesList: notesList, transactions: finalTransactions,
+      budgetOverrides: finalOverrides, shoppingLists, shoppingTemplates, notesList: notesList, transactions: finalTransactions,
       ...(settings ?? {}),
       ledgerBalancesMigrated: true,
     });
+    if (finalOverrides !== budgetOverrides) await budgetOverridesRepo.replaceAll(finalOverrides);
     if (finalTransactions !== transactions) {
       await transactionsRepo.replaceAll(finalTransactions);
       await settingsRepo.set(pickSettings(useStore.getState()));

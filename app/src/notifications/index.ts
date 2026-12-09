@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
-import { monthTx, monthKey, catById, personById, debtRemaining, fmtAbs } from '../store/helpers';
+import { monthTx, monthKey, catById, personById, debtRemaining, fmtAbs, budgetAmountFor } from '../store/helpers';
 import { today, tryFromDateStr } from '../store/now';
 import type { AppState } from '../store/types';
 
@@ -191,7 +191,7 @@ export function computeBudgetAlerts(s: AppState): BudgetAlertResult | null {
 
   for (const b of s.budgets) {
     if (b.alertThreshold == null) continue;
-    const amount = s.budgetOverrides[`${b.id}:0`] ?? b.amount;
+    const amount = budgetAmountFor(s, b, 0);
     if (amount <= 0) continue;
     const spent = tx.filter((t) => t.catId === b.catId).reduce((sum, t) => sum + t.amount, 0);
     const pct = Math.round((spent / amount) * 100);

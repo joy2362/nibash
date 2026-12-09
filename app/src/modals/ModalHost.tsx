@@ -6,14 +6,17 @@ import { BottomSheet } from '../components/BottomSheet';
 import {
   AmountField, ChipGroup, TextField, DateField, RepeatField, PrimaryButton, SecondaryButton, DashedButton, RadioDot, CheckBox,
 } from '../components/primitives';
-import { monthLabel, fmtAbs, namesAreSimilar, allTags, activeAccounts, activeCategories, debtRemaining } from '../store/helpers';
+import {
+  monthLabel, fmtAbs, namesAreSimilar, allTags, activeAccounts, activeCategories, activePeople, debtRemaining,
+  accById, accountBalances, dayFmt, txCategoryLabel, txDelta,
+} from '../store/helpers';
 
 const ACCOUNT_TYPES: any[] = ['Cash', 'Bank', 'Credit card', 'Wallet', 'Other'].map((t) => ({ label: t, value: t }));
 const RELATIONSHIPS = ['Spouse', 'Child', 'Parent', 'Sibling', 'Friend'].map((r) => ({ label: r, value: r }));
 const ALERT_OPTIONS = ['50%', '80%', '90%', '100%', 'Off'].map((a) => ({ label: a, value: a }));
 const REMINDER_OPTIONS = ['None', '1 day before', '3 days before', '7 days before'].map((r) => ({ label: r, value: r }));
 
-const NO_SAVE_MODALS = ['recoveryKey', 'monthPicker', 'confirmDelete', 'goalDelete', 'templatePicker', 'shoppingCheck', 'newShoppingList'];
+const NO_SAVE_MODALS = ['recoveryKey', 'monthPicker', 'confirmDelete', 'goalDelete', 'templatePicker', 'shoppingCheck', 'newShoppingList', 'txDetail'];
 
 const TITLES: Record<string, string> = {
   expense: 'Add expense', income: 'Add income', transfer: 'Transfer money', debt: 'Add debt',
@@ -22,7 +25,7 @@ const TITLES: Record<string, string> = {
   goalContribute: 'Add money', goalWithdraw: 'Withdraw money', bill: 'Add bill', billPay: 'Pay bill', subscription: 'Subscription',
   recurring: 'Recurring transaction', recoveryKey: 'New recovery key', monthPicker: 'Select month',
   goalDelete: 'Delete goal', newShoppingList: 'New shopping list', templatePicker: 'Use a template',
-  shoppingCheck: 'Mark as purchased',
+  shoppingCheck: 'Mark as purchased', txDetail: 'Entry', adjustBalance: 'Adjust balance',
 };
 
 export function ModalHost() {
@@ -42,10 +45,12 @@ export function ModalHost() {
   if (modal === 'subscription') title = editing ? 'Edit subscription' : 'Add subscription';
   if (modal === 'bill') title = editing ? 'Edit bill' : 'Add bill';
   if (modal === 'recurring') title = editing ? 'Edit recurring transaction' : 'Add recurring transaction';
+  if (modal === 'debt') title = editing ? 'Edit debt' : 'Add debt';
   if (modal === 'confirmDelete') title = s.confirmTitle;
 
   const showSave = !NO_SAVE_MODALS.includes(modal);
   const showDelete = (modal === 'expense' || modal === 'income') && editing;
+  const saveLabel = modal === 'adjustBalance' ? 'Record adjustment' : editing ? 'Save changes' : 'Add';
 
   return (
     <BottomSheet
@@ -55,8 +60,10 @@ export function ModalHost() {
       footer={(
         <>
           {!!s.formError && <Text style={styles.formErrorText}>{s.formError}</Text>}
-          {showSave && <PrimaryButton label={editing ? 'Save changes' : 'Add'} onPress={s.saveTransaction} style={{ marginTop: 4 }} />}
+          {showSave && <PrimaryButton label={saveLabel} onPress={s.saveTransaction} style={{ marginTop: 4 }} />}
           {showDelete && <SecondaryButton label="Delete" onPress={s.deleteTransaction} style={{ marginTop: 8 }} />}
+          {modal === 'debt' && editing && <SecondaryButton label="Delete debt" onPress={s.deleteDebt} color={colors.expense} style={{ marginTop: 8 }} />}
+          {modal === 'txDetail' && <SecondaryButton label="Delete" onPress={s.deleteLedgerTx} color={colors.expense} style={{ marginTop: 4 }} />}
         </>
       )}
     >
@@ -117,6 +124,10 @@ function ModalBody({ modal }: { modal: string }) {
       return <TemplatePickerBody />;
     case 'shoppingCheck':
       return <ShoppingCheckBody />;
+    case 'txDetail':
+      return <TxDetailBody />;
+    case 'adjustBalance':
+      return <AdjustBalanceBody />;
     default:
       return null;
   }
@@ -237,7 +248,17 @@ function TransferForm() {
 
 function DebtForm() {
   const s = useStore();
-  const people = s.people.map((p) => ({ label: p.name, value: p.id }));
+  const people = activePeople(s).map((p) => ({ label: p.name, value: p.id }));
+  if (s.modalMode === 'edit') {
+    const who = s.people.find((p) => p.id === s.fDebtPersonId)?.name ?? '';
+    return (
+      <>
+        <Text style={styles.context}>{s.fDebtDirection === 'owe' ? `You owe ${who}` : `${who} owes you`}</Text>
+        <AmountField value={s.fAmount} onChangeText={(v) => s.setField('fAmount', v)} currency={s.currency} />
+        <DateField label="Reminder date (optional)" value={s.fDebtReminderDate} onChange={(v) => s.setField('fDebtReminderDate', v)} optional />
+      </>
+    );
+  }
   return (
     <>
       <AmountField value={s.fAmount} onChangeText={(v) => s.setField('fAmount', v)} currency={s.currency} />
@@ -310,7 +331,7 @@ function AccountForm() {
     <>
       <TextField label="Account name" value={s.fTitle} onChangeText={(v) => s.setField('fTitle', v)} placeholder="e.g. City Bank" />
       <Field label="Type"><ChipGroup options={ACCOUNT_TYPES} value={s.fAccountType} onChange={(v) => s.setField('fAccountType', v)} /></Field>
-      {s.modalMode === 'add' && <TextField label="Starting balance" value={s.fAmount} onChangeText={(v) => s.setField('fAmount', v)} placeholder="0" keyboardType="decimal-pad" />}
+      {s.modalMode === 'add' && <TextField label={s.fAccountType === 'Credit card' ? 'Amount currently owed' : 'Starting balance'} value={s.fAmount} onChangeText={(v) => s.setField('fAmount', v)} placeholder="0" keyboardType="decimal-pad" />}
       {s.fAccountType === 'Credit card' && <TextField label="Credit limit (optional)" value={s.fAccountCreditLimit} onChangeText={(v) => s.setField('fAccountCreditLimit', v)} placeholder="0" keyboardType="decimal-pad" />}
       <Pressable onPress={() => s.toggleModalIncludeTotal()} style={styles.checkRow}>
         <CheckBox checked={s.fAccountIncludeTotal} onPress={s.toggleModalIncludeTotal} />
@@ -349,7 +370,7 @@ function ProfileForm() {
 
 function PersonForm() {
   const s = useStore();
-  const isDuplicate = !!s.fTitle.trim() && s.people.some((p) => p.id !== s.editId && namesAreSimilar(p.name, s.fTitle));
+  const isDuplicate = !!s.fTitle.trim() && activePeople(s).some((p) => p.id !== s.editId && namesAreSimilar(p.name, s.fTitle));
   return (
     <>
       {s.modalMode === 'add' && <DashedButton label="📇 Import from Contacts" onPress={s.importFromContacts} style={{ marginBottom: 16 }} />}
@@ -434,7 +455,7 @@ function BillForm() {
       </Pressable>
       <DateField label="Due date" value={s.fDueDate} onChange={(v) => s.setField('fDueDate', v)} />
       <Field label="Repeats"><RepeatField value={s.fRepeat} onChange={(v) => s.setField('fRepeat', v)} /></Field>
-      <Field label="Category"><ChipGroup options={cats} value={s.fCatId} onChange={(v) => s.setField('fCatId', v)} /></Field>
+      <Field label="Category"><CategoryPicker options={cats} /></Field>
       <Field label="Account"><ChipGroup options={accounts} value={s.fAccId} onChange={(v) => s.setField('fAccId', v)} /></Field>
       <Field label="Remind me"><ChipGroup options={REMINDER_OPTIONS} value={s.fBillReminder} onChange={(v) => s.setField('fBillReminder', v)} /></Field>
       {s.modalMode === 'edit' && <SecondaryButton label="Delete bill" onPress={s.deleteBill} color={colors.expense} />}
@@ -452,7 +473,7 @@ function SubscriptionForm() {
       <TextField label="Amount" value={s.fAmount} onChangeText={(v) => s.setField('fAmount', v)} placeholder="0" keyboardType="decimal-pad" />
       <Field label="Billing cycle"><RepeatField value={s.fRepeat} onChange={(v) => s.setField('fRepeat', v)} /></Field>
       <DateField label="Next billing date" value={s.fDueDate} onChange={(v) => s.setField('fDueDate', v)} />
-      <Field label="Category"><ChipGroup options={cats} value={s.fCatId} onChange={(v) => s.setField('fCatId', v)} /></Field>
+      <Field label="Category"><CategoryPicker options={cats} /></Field>
       <Field label="Account"><ChipGroup options={accounts} value={s.fAccId} onChange={(v) => s.setField('fAccId', v)} /></Field>
       {s.modalMode === 'edit' && <SecondaryButton label="Cancel (keep history)" onPress={s.cancelSubscription} style={{ marginBottom: 8 }} />}
     </>
@@ -468,7 +489,7 @@ function RecurringForm() {
       <TextField label="Name" value={s.fTitle} onChangeText={(v) => s.setField('fTitle', v)} placeholder="e.g. Rent" />
       <TextField label="Amount" value={s.fAmount} onChangeText={(v) => s.setField('fAmount', v)} placeholder="0" keyboardType="decimal-pad" />
       <Field label="Type"><ChipGroup flexItems options={[{ label: 'Expense', value: 'expense' }, { label: 'Income', value: 'income' }]} value={s.fRecurringType} onChange={(v) => s.setField('fRecurringType', v as any)} /></Field>
-      <Field label="Category"><ChipGroup options={cats} value={s.fCatId} onChange={(v) => s.setField('fCatId', v)} /></Field>
+      <Field label="Category"><CategoryPicker options={cats} /></Field>
       <Field label="Account"><ChipGroup options={accounts} value={s.fAccId} onChange={(v) => s.setField('fAccId', v)} /></Field>
       <Field label="Repeat"><RepeatField value={s.fRepeat} onChange={(v) => s.setField('fRepeat', v)} /></Field>
       <DateField label="Next occurrence" value={s.fDueDate} onChange={(v) => s.setField('fDueDate', v)} />
@@ -587,12 +608,83 @@ function TemplatePickerBody() {
 
 function ShoppingCheckBody() {
   const s = useStore();
+  const accounts = activeAccounts(s).map((a) => ({ label: a.name, value: a.id }));
+  const cats = activeCategories(s, 'expense').map((c) => ({ label: c.name, value: c.id }));
+  const toggle = () => s.setField('fShopCreateExpense', !s.fShopCreateExpense);
   return (
     <>
       <Text style={styles.mutedSmall}>How much did you actually pay?</Text>
       <AmountField value={s.fAmount} onChangeText={(v) => s.setField('fAmount', v)} currency={s.currency} />
       <SecondaryButton label="Same as estimated" onPress={s.sameAsEstimated} style={{ marginBottom: 16 }} />
+      <Pressable onPress={toggle} style={styles.checkRow}>
+        <CheckBox checked={s.fShopCreateExpense} onPress={toggle} />
+        <Text style={styles.checkLabel}>Record as an expense</Text>
+      </Pressable>
+      {s.fShopCreateExpense && (
+        <>
+          <Field label="Paid from"><ChipGroup options={accounts} value={s.fAccId} onChange={(v) => s.setField('fAccId', v)} /></Field>
+          <Field label="Category"><CategoryPicker options={cats} /></Field>
+        </>
+      )}
       <PrimaryButton label="Confirm" onPress={s.confirmShoppingCheck} />
+    </>
+  );
+}
+
+const TX_TYPE_LABEL: Record<string, string> = {
+  transfer: 'Transfer', savings_contribution: 'Added to a savings goal', savings_withdrawal: 'Taken from a savings goal',
+  opening_balance: 'Balance entry', debt_lend: 'Money lent', debt_borrow: 'Money borrowed', debt_payment: 'Debt payment', refund: 'Refund',
+};
+
+/** Read-only view of a ledger row that isn't a plain income/expense
+ * (transfer, savings move, debt entry, opening balance/adjustment). The only
+ * action is Delete, in the sheet footer — see `deleteLedgerTx`. */
+function TxDetailBody() {
+  const s = useStore();
+  const t = s.transactions.find((x) => x.id === s.editId);
+  if (!t) return null;
+  const delta = txDelta(t);
+  const rows: [string, string][] = [
+    ['Type', t.type === 'opening_balance' ? txCategoryLabel(s, t) : TX_TYPE_LABEL[t.type] ?? t.type],
+    ['Account', accById(s, t.accountId).name],
+    ['Date', dayFmt(t.date)],
+  ];
+  if (t.note) rows.push(['Note', t.note]);
+  return (
+    <>
+      <Text style={[styles.detailAmount, { color: delta >= 0 ? colors.income : colors.expense }]}>
+        {(delta >= 0 ? '+' : '−') + s.currency + fmtAbs(delta)}
+      </Text>
+      <Text style={[styles.context, { marginBottom: 16 }]}>{t.title}</Text>
+      {rows.map(([k, v]) => (
+        <View key={k} style={styles.detailRow}>
+          <Text style={styles.mutedSmall}>{k}</Text>
+          <Text style={styles.detailValue}>{v}</Text>
+        </View>
+      ))}
+      {t.type === 'transfer' && <Text style={[styles.mutedSmall, { marginTop: 12 }]}>To change a transfer, delete it and add it again.</Text>}
+    </>
+  );
+}
+
+/** Balance Adjustment (PRD §7b) — the account's balance can't be edited
+ * directly; this records the difference as its own ledger entry. */
+function AdjustBalanceBody() {
+  const s = useStore();
+  const acc = accById(s, s.activeAccountId);
+  const current = accountBalances(s)[acc.id] ?? 0;
+  const owedLabel = acc.type === 'Credit card' ? 'Owed on the card' : 'Overdrawn (negative)';
+  return (
+    <>
+      <Text style={styles.context}>{`${acc.name} currently shows ${current < 0 ? '−' : ''}${s.currency}${fmtAbs(current)}`}</Text>
+      <Text style={[styles.mutedSmall, { textAlign: 'center', marginBottom: 12 }]}>Enter what the account actually has — the difference is recorded as an adjustment.</Text>
+      <AmountField value={s.fAmount} onChangeText={(v) => s.setField('fAmount', v)} currency={s.currency} />
+      <ChipGroup
+        flexItems
+        options={[{ label: acc.type === 'Credit card' ? 'In credit' : 'Positive', value: 'pos' }, { label: owedLabel, value: 'neg' }]}
+        value={s.fAdjNegative ? 'neg' : 'pos'}
+        onChange={(v) => s.setField('fAdjNegative', v === 'neg')}
+      />
     </>
   );
 }
@@ -615,6 +707,9 @@ const styles = StyleSheet.create({
   checkLabel: { fontSize: 12, color: colors.text },
   warnText: { fontSize: 12, color: colors.warning, marginTop: -10, marginBottom: 16 },
   formErrorText: { fontSize: 12, color: colors.expense, marginBottom: 8, textAlign: 'center' },
+  detailAmount: { textAlign: 'center', fontSize: 30, fontFamily: fonts.headingSemibold, marginTop: 4, marginBottom: 4 },
+  detailRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.divider },
+  detailValue: { color: colors.text, fontSize: 14, fontFamily: fonts.bodyMedium, flexShrink: 1, textAlign: 'right', marginLeft: 16 },
   inlineInput: {
     flex: 1, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.divider, borderRadius: 12,
     paddingVertical: 9, paddingHorizontal: 12, color: colors.text, fontSize: 14,

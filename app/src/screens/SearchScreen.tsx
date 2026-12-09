@@ -17,7 +17,7 @@ export function SearchScreen() {
         onOpen: () => (t.type === 'income' || t.type === 'expense') && s.openTxModal(t.type, t.id),
       }));
     if (txMatches.length) groups.push({ label: 'Transactions', items: txMatches });
-    const peopleMatches = s.people.filter((p) => p.name.toLowerCase().includes(q))
+    const peopleMatches = s.people.filter((p) => !p.archived && p.name.toLowerCase().includes(q))
       .map((p) => ({ title: p.name, sub: p.phone, onOpen: () => { s.openPersonDetail(p.id); s.setSearchQuery(''); } }));
     if (peopleMatches.length) groups.push({ label: 'People', items: peopleMatches });
     const billMatches = s.bills.filter((b) => b.name.toLowerCase().includes(q))

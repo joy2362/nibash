@@ -52,6 +52,44 @@ export async function verifyPin(pin: string): Promise<boolean> {
   return (await hashWithSalt(pin, salt)) === storedHash;
 }
 
+// ---------- Wrong-PIN lockout ----------
+// Kept in SecureStore (not app state) so killing the app doesn't reset it.
+// 5 wrong PINs lock entry for 30 s, 8 for 5 min, 10+ for 15 min each.
+
+const PIN_FAILS_KEY = 'nibash.pinFails';
+
+export interface PinLockout { fails: number; lockedUntil: number }
+
+export async function getPinLockout(): Promise<PinLockout> {
+  try {
+    const raw = await SecureStore.getItemAsync(PIN_FAILS_KEY);
+    const v = raw ? JSON.parse(raw) : null;
+    return { fails: Number(v?.fails) || 0, lockedUntil: Number(v?.lockedUntil) || 0 };
+  } catch {
+    return { fails: 0, lockedUntil: 0 };
+  }
+}
+
+export function lockoutDelayMs(fails: number): number {
+  if (fails >= 10) return 15 * 60_000;
+  if (fails >= 8) return 5 * 60_000;
+  if (fails >= 5) return 30_000;
+  return 0;
+}
+
+export async function recordFailedPin(): Promise<PinLockout> {
+  const prev = await getPinLockout();
+  const fails = prev.fails + 1;
+  const delay = lockoutDelayMs(fails);
+  const next = { fails, lockedUntil: delay ? Date.now() + delay : 0 };
+  await SecureStore.setItemAsync(PIN_FAILS_KEY, JSON.stringify(next));
+  return next;
+}
+
+export async function clearFailedPins(): Promise<void> {
+  await SecureStore.deleteItemAsync(PIN_FAILS_KEY);
+}
+
 export async function clearPin(): Promise<void> {
   await SecureStore.deleteItemAsync(PIN_HASH_KEY);
   await SecureStore.deleteItemAsync(PIN_SALT_KEY);

@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { useStore } from '../store/useStore';
 import { colors, fonts, textAlpha, tint } from '../theme';
-import { monthLabel, monthInfo, monthTx, catById, fmtAbs } from '../store/helpers';
+import { monthLabel, monthInfo, monthTx, catById, fmtAbs, budgetAmountFor } from '../store/helpers';
 import { todayStr, tryFromDateStr } from '../store/now';
 import { MONTHS } from '../store/seed';
 import {
@@ -77,8 +77,7 @@ function BudgetsTab() {
   const off = s.monthOffset;
   const budgetsView = s.budgets.map((b) => {
     const cat = catById(s, b.catId);
-    const overrideAmt = s.budgetOverrides[`${b.id}:${off}`];
-    const amount = overrideAmt != null ? overrideAmt : b.amount;
+    const amount = budgetAmountFor(s, b, off);
     const spent = monthTx(s, off).filter((t) => t.type === 'expense' && t.catId === b.catId).reduce((sum, t) => sum + t.amount, 0);
     const pct = amount > 0 ? Math.min(100, Math.round((spent / amount) * 100)) : 0;
     return { id: b.id, category: cat.name, spent, amount, pct, warn: pct >= 90, barColor: pct >= 100 ? colors.expense : pct >= 90 ? colors.warning : colors.income };

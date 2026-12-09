@@ -4,8 +4,8 @@ import { useStore } from '../../store/useStore';
 import { colors, fonts, textAlpha, tint } from '../../theme';
 import { PressableScale } from '../../components/motion';
 import {
-  catById, accById, personById, debtRemaining, fmtAbs, dayFmt, accountBalances, activeAccounts, activeCategories, txCategoryLabel,
-  expenseTotalFor, monthShort, txSign, dueRecurringTransactions, rangeTotals, rangeLabel,
+  catById, accById, personById, debtRemaining, fmtAbs, dayFmt, accountBalances, activeAccounts, activeCategories, txCategoryLabel, txDelta, activePeople,
+  expenseTotalFor, monthShort, dueRecurringTransactions, rangeTotals, rangeLabel,
   rangeOffsets, computePieFromTx, monthTx, type ReportRange,
 } from '../../store/helpers';
 import {
@@ -144,7 +144,11 @@ export function AccountDetailScreen() {
   const s = useStore();
   const acc = accById(s, s.activeAccountId);
   const balance = accountBalances(s)[acc.id] ?? 0;
-  const tx = s.transactions.filter((t) => t.accountId === s.activeAccountId).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 8);
+  const ledgerPos = new Map(s.transactions.map((t, i) => [t.id, i]));
+  const tx = s.transactions
+    .filter((t) => t.accountId === s.activeAccountId)
+    .sort((a, b) => b.date.localeCompare(a.date) || ledgerPos.get(b.id)! - ledgerPos.get(a.id)!)
+    .slice(0, 8);
   return (
     <Screen>
       <Header title={acc.name} onBack={s.backToAccounts} right={<Pressable onPress={s.openEditAccount}><Text style={styles.ghostLink}>Edit</Text></Pressable>} />
@@ -154,13 +158,16 @@ export function AccountDetailScreen() {
           <EyeToggle hidden={s.hideBalances} onPress={s.toggleHideBalances} size={18} color={textAlpha(0.6)} />
         </View>
         <Text style={styles.bigValue}>{moneyText(balance, s.currency, s.hideBalances)}</Text>
+        <Pressable onPress={s.openAdjustBalance} hitSlop={8} style={{ marginTop: 10, alignSelf: 'flex-start' }}>
+          <Text style={styles.ghostLink}>Balance wrong? Adjust it</Text>
+        </Pressable>
       </Card>
       <Text style={[styles.cardTitle, { marginBottom: 10 }]}>Transactions on this account</Text>
       {tx.map((t) => {
         const cat = catById(s, t.catId);
-        const sign = txSign(t);
+        const sign = txDelta(t) >= 0 ? 1 : -1;
         return (
-          <View key={t.id} style={styles.txRow}>
+          <Pressable key={t.id} onPress={() => s.openTxDetail(t.id)} style={styles.txRow}>
             <View style={[styles.txAvatar, { backgroundColor: resolveColor(cat.color) }]}><Text style={styles.txAvatarText}>{t.title.charAt(0).toUpperCase()}</Text></View>
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={styles.rowText}>{t.title}</Text>
@@ -169,7 +176,7 @@ export function AccountDetailScreen() {
             <Text style={{ fontFamily: fonts.bodyMedium, fontSize: 14, color: sign > 0 ? colors.income : colors.expense }}>
               {(sign > 0 ? '+' : '−') + s.currency + fmtAbs(t.amount)}
             </Text>
-          </View>
+          </Pressable>
         );
       })}
       {tx.length === 0 && (
@@ -287,7 +294,7 @@ export function DebtsAndPeopleScreen() {
       ) : (
         <>
           <View style={{ gap: 10, marginBottom: 16 }}>
-            {s.people.map((p) => {
+            {activePeople(s).map((p) => {
               const owe = s.debts.filter((d) => d.personId === p.id && d.direction === 'owe').reduce((sum, d) => sum + debtRemaining(d), 0);
               const owed = s.debts.filter((d) => d.personId === p.id && d.direction === 'owed').reduce((sum, d) => sum + debtRemaining(d), 0);
               const net = owed - owe;
@@ -300,7 +307,7 @@ export function DebtsAndPeopleScreen() {
               );
             })}
           </View>
-          {s.people.length === 0 ? (
+          {activePeople(s).length === 0 ? (
             <EmptyState
               iconName="people"
               title="No people yet"
@@ -357,12 +364,20 @@ export function PersonDetailScreen() {
 export function DebtDetailScreen() {
   const s = useStore();
   const debt = s.debts.find((d) => d.id === s.activeDebtId) || s.debts[0];
+  if (!debt) {
+    return (
+      <Screen>
+        <Header title="Debt" onBack={s.backToDebts} />
+        <EmptyState compact iconName="debt" text="This debt no longer exists." />
+      </Screen>
+    );
+  }
   const person = personById(s, debt.personId);
   const paid = debt.payments.reduce((sum, p) => sum + p.amount, 0);
   const remaining = debt.original - paid;
   return (
     <Screen>
-      <Header title={person.name} onBack={s.backToDebts} />
+      <Header title={person.name} onBack={s.backToDebts} right={<Pressable onPress={s.openEditDebt}><Text style={styles.ghostLink}>Edit</Text></Pressable>} />
       <Text style={[styles.mutedSmall, { marginBottom: 16 }]}>{debt.direction === 'owe' ? `You owe ${person.name}` : `${person.name} owes you`}</Text>
       <View style={styles.summaryGrid}>
         <View><Text style={styles.mutedTiny}>Original</Text><Text style={styles.summaryValue}>{s.currency}{fmtAbs(debt.original)}</Text></View>
