@@ -1,10 +1,12 @@
 import React from 'react';
 import {
-  View, Text, TextInput, Pressable, ScrollView, StyleSheet, ViewStyle, TextStyle, Platform,
+  View, Text, TextInput, Pressable, ScrollView, StyleSheet, ViewStyle, TextStyle, Platform, Animated, StyleProp,
 } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import Svg, { Path, Circle } from 'react-native-svg';
-import { colors, fonts, radius, textAlpha, shadow } from '../theme';
+import { colors, fonts, radius, textAlpha, shadow, tint, gradients } from '../theme';
+import { PressableScale, haptic, useAnimatedValue } from './motion';
 
 export function resolveColor(key: string | undefined): string {
   if (!key) return colors.neutral500;
@@ -66,27 +68,41 @@ export function Header({ title, onBack, right }: { title: string; onBack?: () =>
   return (
     <View style={styles.header}>
       {onBack ? (
-        <Pressable onPress={onBack} hitSlop={10} style={{ marginRight: 10 }}>
-          <ChevronLeft />
-        </Pressable>
+        <PressableScale onPress={onBack} hitSlop={10} style={styles.backBtn} scaleTo={0.9}>
+          <ChevronLeft size={18} />
+        </PressableScale>
       ) : null}
-      <Text style={[styles.h1, { flex: 1 }]}>{title}</Text>
+      <Text style={[styles.h1, { flex: 1 }]} numberOfLines={1}>{title}</Text>
       {right}
     </View>
   );
 }
 
-export function Card({ children, style, onPress }: { children: React.ReactNode; style?: ViewStyle; onPress?: () => void }) {
-  const Comp: any = onPress ? Pressable : View;
-  return (
-    <Comp onPress={onPress} style={[styles.card, style]}>
-      {children}
-    </Comp>
-  );
+export function Card({ children, style, onPress }: { children: React.ReactNode; style?: StyleProp<ViewStyle>; onPress?: () => void }) {
+  if (onPress) {
+    return (
+      <PressableScale onPress={onPress} style={[styles.card, style]} scaleTo={0.98}>
+        {children}
+      </PressableScale>
+    );
+  }
+  return <View style={[styles.card, style]}>{children}</View>;
 }
 
 export function SmallLabel({ children, style }: { children: React.ReactNode; style?: TextStyle }) {
   return <Text style={[styles.smallLabel, style]}>{children}</Text>;
+}
+
+/** Rounded square tile with a soft tint of `color` — used for row icons/initials. */
+export function IconTile({ color, label, size = 38, children }: { color: string; label?: string; size?: number; children?: React.ReactNode }) {
+  return (
+    <View style={{
+      width: size, height: size, borderRadius: size * 0.32, backgroundColor: tint(color, 0.16),
+      borderWidth: 1, borderColor: tint(color, 0.28), alignItems: 'center', justifyContent: 'center',
+    }}>
+      {children ?? <Text style={{ color, fontFamily: fonts.headingSemibold, fontSize: size * 0.4 }}>{label}</Text>}
+    </View>
+  );
 }
 
 export function ListRow({
@@ -99,12 +115,17 @@ export function ListRow({
   dot?: string;
   avatar?: string;
 }) {
+  const [pressed, setPressed] = React.useState(false);
   return (
-    <Pressable onPress={onPress} style={styles.listRow} disabled={!onPress}>
-      {dot ? <View style={[styles.dot, { backgroundColor: resolveColor(dot) }]} /> : null}
-      {avatar ? (
-        <View style={styles.avatar}><Text style={styles.avatarText}>{avatar}</Text></View>
-      ) : null}
+    <Pressable
+      onPress={onPress ? () => { haptic('select'); onPress(); } : undefined}
+      onPressIn={() => setPressed(true)}
+      onPressOut={() => setPressed(false)}
+      style={[styles.listRow, pressed && onPress ? { backgroundColor: colors.surface3 } : null]}
+      disabled={!onPress}
+    >
+      {dot ? <View style={[styles.dot, { backgroundColor: resolveColor(dot), shadowColor: resolveColor(dot) }]} /> : null}
+      {avatar ? <IconTile color={colors.accent} label={avatar} size={36} /> : null}
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={styles.rowTitle} numberOfLines={1}>{title}</Text>
         {subtitle ? <Text style={styles.rowSubtitle} numberOfLines={1}>{subtitle}</Text> : null}
@@ -116,24 +137,57 @@ export function ListRow({
 }
 
 export function EmptyState({ text }: { text: string }) {
-  return <Text style={styles.emptyState}>{text}</Text>;
+  return (
+    <View style={styles.emptyWrap}>
+      <View style={styles.emptyIcon}>
+        <Svg width={22} height={22} viewBox="0 0 24 24" fill="none">
+          <Path d="M4 7h16M4 12h10M4 17h6" stroke={textAlpha(0.4)} strokeWidth={1.7} strokeLinecap="round" />
+        </Svg>
+      </View>
+      <Text style={styles.emptyState}>{text}</Text>
+    </View>
+  );
 }
 
 // ---------- controls ----------
+/** Pill segmented control with a sliding, springy selection indicator. */
 export function SegmentedTabs<T extends string>({
   options, value, onChange,
 }: { options: { label: string; value: T }[]; value: T; onChange: (v: T) => void }) {
+  const [layouts, setLayouts] = React.useState<Record<string, { x: number; width: number }>>({});
+  const x = React.useRef(new Animated.Value(0)).current;
+  const w = React.useRef(new Animated.Value(0)).current;
+  const ready = React.useRef(false);
+
+  React.useEffect(() => {
+    const l = layouts[value];
+    if (!l) return;
+    if (!ready.current) {
+      x.setValue(l.x); w.setValue(l.width); ready.current = true;
+      return;
+    }
+    Animated.parallel([
+      Animated.spring(x, { toValue: l.x, useNativeDriver: false, speed: 18, bounciness: 6 }),
+      Animated.spring(w, { toValue: l.width, useNativeDriver: false, speed: 18, bounciness: 6 }),
+    ]).start();
+  }, [value, layouts]);
+
   return (
     <View style={styles.seg}>
-      {options.map((o, i) => {
+      {layouts[value] ? <Animated.View style={[styles.segIndicator, { left: x, width: w }]} /> : null}
+      {options.map((o) => {
         const selected = o.value === value;
         return (
           <Pressable
             key={o.value}
-            onPress={() => onChange(o.value)}
-            style={[styles.segOpt, i > 0 && styles.segOptBorder, selected && { backgroundColor: colors.accent }]}
+            onLayout={(e) => {
+              const { x: lx, width } = e.nativeEvent.layout;
+              setLayouts((prev) => (prev[o.value]?.x === lx && prev[o.value]?.width === width ? prev : { ...prev, [o.value]: { x: lx, width } }));
+            }}
+            onPress={() => { if (!selected) { haptic('select'); onChange(o.value); } }}
+            style={styles.segOpt}
           >
-            <Text style={[styles.segLabel, { color: selected ? colors.onAccent : textAlpha(0.7) }]}>{o.label}</Text>
+            <Text style={[styles.segLabel, { color: selected ? colors.onAccent : textAlpha(0.65), fontFamily: selected ? fonts.headingSemibold : fonts.bodyMedium }]}>{o.label}</Text>
           </Pressable>
         );
       })}
@@ -143,9 +197,20 @@ export function SegmentedTabs<T extends string>({
 
 export function Chip({ label, selected, onPress, flex }: { label: string; selected: boolean; onPress: () => void; flex?: boolean }) {
   return (
-    <Pressable onPress={onPress} style={[styles.chip, flex && { flex: 1, alignItems: 'center' }, { borderColor: selected ? colors.accent : colors.divider }]}>
-      <Text style={{ fontSize: 12, color: selected ? colors.accent300 : textAlpha(0.8), fontFamily: fonts.body }}>{label}</Text>
-    </Pressable>
+    <PressableScale
+      onPress={onPress}
+      hapticKind="select"
+      scaleTo={0.94}
+      style={[
+        styles.chip,
+        flex && { flex: 1, alignItems: 'center' },
+        selected
+          ? { borderColor: tint(colors.accent, 0.6), backgroundColor: tint(colors.accent, 0.14) }
+          : { borderColor: colors.divider, backgroundColor: colors.surface2 },
+      ]}
+    >
+      <Text style={{ fontSize: 12.5, color: selected ? colors.accent300 : textAlpha(0.78), fontFamily: selected ? fonts.bodyMedium : fonts.body }}>{label}</Text>
+    </PressableScale>
   );
 }
 
@@ -161,37 +226,59 @@ export function ChipGroup<T extends string>({
   );
 }
 
+/** Animated progress bar; turns red automatically once over 100%. */
 export function ProgressBar({ pct, color = colors.accent400 }: { pct: number; color?: string }) {
+  const clamped = Math.max(0, Math.min(100, pct));
+  const v = useAnimatedValue(clamped, 800);
+  const fill = pct > 100 ? colors.expense : color;
   return (
     <View style={styles.progressTrack}>
-      <View style={[styles.progressFill, { width: `${Math.max(0, Math.min(100, pct))}%`, backgroundColor: color }]} />
+      <Animated.View
+        style={[styles.progressFill, {
+          backgroundColor: fill,
+          width: v.interpolate({ inputRange: [0, 100], outputRange: ['0%', '100%'] }),
+        }]}
+      />
     </View>
   );
 }
 
 export function ToggleSwitch({ value, onToggle }: { value: boolean; onToggle: () => void }) {
+  const v = useAnimatedValue(value ? 1 : 0, 220);
   return (
-    <Pressable onPress={onToggle} style={[styles.toggleTrack, { backgroundColor: value ? colors.accent : colors.neutral700, justifyContent: value ? 'flex-end' : 'flex-start' }]}>
-      <View style={styles.toggleThumb} />
+    <Pressable onPress={() => { haptic('select'); onToggle(); }} hitSlop={6}>
+      <Animated.View style={[styles.toggleTrack, {
+        backgroundColor: v.interpolate({ inputRange: [0, 1], outputRange: [colors.neutral700, colors.accent] }),
+      }]}>
+        <Animated.View style={[styles.toggleThumb, {
+          transform: [{ translateX: v.interpolate({ inputRange: [0, 1], outputRange: [0, 20] }) }],
+        }]} />
+      </Animated.View>
     </Pressable>
   );
 }
 
 export function CheckBox({ checked, onPress }: { checked: boolean; onPress: () => void }) {
   return (
-    <Pressable onPress={onPress} style={[styles.checkbox, { borderColor: checked ? colors.accent : colors.divider, backgroundColor: checked ? colors.accent : 'transparent' }]}>
+    <PressableScale
+      onPress={onPress}
+      hapticKind={checked ? 'select' : 'medium'}
+      scaleTo={0.8}
+      hitSlop={6}
+      style={[styles.checkbox, { borderColor: checked ? colors.accent : colors.neutral600, backgroundColor: checked ? colors.accent : 'transparent' }]}
+    >
       {checked ? <CheckIcon /> : null}
-    </Pressable>
+    </PressableScale>
   );
 }
 
 export function RadioDot({ selected, onPress, label }: { selected: boolean; onPress: () => void; label?: string }) {
   return (
-    <Pressable onPress={onPress} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-      <View style={[styles.radioOuter, { borderColor: selected ? colors.accent : colors.divider }]}>
+    <Pressable onPress={() => { haptic('select'); onPress(); }} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+      <View style={[styles.radioOuter, { borderColor: selected ? colors.accent : colors.neutral600 }]}>
         {selected ? <View style={styles.radioInner} /> : null}
       </View>
-      {label ? <Text style={{ fontSize: 12, color: colors.text }}>{label}</Text> : null}
+      {label ? <Text style={{ fontSize: 13, color: colors.text }}>{label}</Text> : null}
     </Pressable>
   );
 }
@@ -208,6 +295,7 @@ export function TextField({
   multiline?: boolean;
   editable?: boolean;
 }) {
+  const [focused, setFocused] = React.useState(false);
   return (
     <View style={{ marginBottom: 16 }}>
       {label ? <Text style={styles.fieldLabel}>{label}</Text> : null}
@@ -215,12 +303,19 @@ export function TextField({
         value={value}
         onChangeText={onChangeText}
         placeholder={placeholder}
-        placeholderTextColor={textAlpha(0.35)}
+        placeholderTextColor={textAlpha(0.32)}
         keyboardType={keyboardType}
         secureTextEntry={secureTextEntry}
         multiline={multiline}
         editable={editable}
-        style={[styles.input, multiline && { minHeight: 70, textAlignVertical: 'top' }, !editable && { opacity: 0.5 }]}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        style={[
+          styles.input,
+          focused && { borderColor: tint(colors.accent, 0.7), backgroundColor: colors.surface3 },
+          multiline && { minHeight: 80, textAlignVertical: 'top' },
+          !editable && { opacity: 0.5 },
+        ]}
       />
     </View>
   );
@@ -254,8 +349,11 @@ export function DateField({ label, value, onChange }: { label?: string; value: s
   return (
     <View style={{ marginBottom: 16 }}>
       {label ? <Text style={styles.fieldLabel}>{label}</Text> : null}
-      <Pressable onPress={() => setOpen(true)} style={styles.input}>
-        <Text style={{ fontSize: 14, color: colors.text }}>{display}</Text>
+      <Pressable onPress={() => setOpen(true)} style={[styles.input, { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }]}>
+        <Text style={{ fontSize: 14.5, color: colors.text }}>{display}</Text>
+        <Svg width={16} height={16} viewBox="0 0 24 24" fill="none">
+          <Path d="M7 3v3M17 3v3M4 9h16M5 5h14a1 1 0 011 1v13a1 1 0 01-1 1H5a1 1 0 01-1-1V6a1 1 0 011-1z" stroke={colors.accent} strokeWidth={1.6} strokeLinecap="round" />
+        </Svg>
       </Pressable>
       {open && (
         <View style={{ marginTop: 8 }}>
@@ -284,112 +382,131 @@ export function AmountField({
   value, onChangeText, currency, suffix,
 }: { value: string; onChangeText: (v: string) => void; currency: string; suffix?: string }) {
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'center', gap: 4, marginBottom: 22 }}>
-      <Text style={{ fontFamily: fonts.headingSemibold, fontSize: 26, color: textAlpha(0.55) }}>{currency}</Text>
-      <TextInput
-        value={value}
-        onChangeText={onChangeText}
-        placeholder="0"
-        placeholderTextColor={textAlpha(0.35)}
-        keyboardType="decimal-pad"
-        style={{ minWidth: 140, color: colors.text, fontFamily: fonts.headingSemibold, fontSize: 40, textAlign: 'center', padding: 0 }}
-      />
-      {suffix ? <Text style={{ fontSize: 13, color: textAlpha(0.55) }}>{suffix}</Text> : null}
+    <View style={styles.amountWrap}>
+      <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'center', gap: 6 }}>
+        <Text style={{ fontFamily: fonts.headingSemibold, fontSize: 28, color: colors.accent }}>{currency}</Text>
+        <TextInput
+          value={value}
+          onChangeText={onChangeText}
+          placeholder="0"
+          placeholderTextColor={textAlpha(0.25)}
+          keyboardType="decimal-pad"
+          style={{ minWidth: 60, color: colors.text, fontFamily: fonts.headingSemibold, fontSize: 44, letterSpacing: -1, textAlign: 'center', padding: 0 }}
+        />
+        {suffix ? <Text style={{ fontSize: 13, color: textAlpha(0.55) }}>{suffix}</Text> : null}
+      </View>
     </View>
   );
 }
 
 export function PrimaryButton({ label, onPress, disabled, style }: { label: string; onPress: () => void; disabled?: boolean; style?: ViewStyle }) {
   return (
-    <Pressable onPress={onPress} disabled={disabled} style={[styles.btnPrimary, disabled && { opacity: 0.45 }, style]}>
+    <PressableScale onPress={onPress} disabled={disabled} hapticKind="medium" style={[styles.btnPrimary, disabled && { opacity: 0.4 }, style]}>
+      <LinearGradient colors={gradients.gold} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
       <Text style={styles.btnPrimaryLabel}>{label}</Text>
-    </Pressable>
+    </PressableScale>
   );
 }
 
 export function SecondaryButton({ label, onPress, style, color }: { label: string; onPress: () => void; style?: ViewStyle; color?: string }) {
   return (
-    <Pressable onPress={onPress} style={[styles.btnSecondary, style]}>
+    <PressableScale onPress={onPress} style={[styles.btnSecondary, color ? { borderColor: tint(color.startsWith('#') ? color : colors.accent, 0.35) } : null, style]}>
       <Text style={[styles.btnSecondaryLabel, color ? { color } : null]}>{label}</Text>
-    </Pressable>
+    </PressableScale>
   );
 }
 
 export function DashedButton({ label, onPress, style }: { label: string; onPress: () => void; style?: ViewStyle }) {
   return (
-    <Pressable onPress={onPress} style={[styles.btnDashed, style]}>
+    <PressableScale onPress={onPress} style={[styles.btnDashed, style]}>
       <Text style={styles.btnDashedLabel}>{label}</Text>
-    </Pressable>
+    </PressableScale>
   );
 }
 
 export function GhostButton({ label, onPress }: { label: string; onPress: () => void }) {
   return (
-    <Pressable onPress={onPress}>
+    <PressableScale onPress={onPress} scaleTo={0.92} hitSlop={8}>
       <Text style={styles.ghostLabel}>{label}</Text>
-    </Pressable>
+    </PressableScale>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
-  screenContent: { padding: 20, paddingTop: 20, paddingBottom: 40 },
-  header: { flexDirection: 'row', alignItems: 'center', marginBottom: 16 },
-  h1: { fontFamily: fonts.headingSemibold, fontSize: 18, color: colors.text },
-  card: { backgroundColor: colors.surface, borderRadius: radius.md, padding: 16 },
-  smallLabel: { fontSize: 11, letterSpacing: 0.5, textTransform: 'uppercase', color: textAlpha(0.55) },
+  screenContent: { padding: 20, paddingTop: 20, paddingBottom: 120 },
+  header: { flexDirection: 'row', alignItems: 'center', marginBottom: 20, gap: 12 },
+  backBtn: {
+    width: 38, height: 38, borderRadius: 13, backgroundColor: colors.surface2,
+    borderWidth: 1, borderColor: colors.hairline, alignItems: 'center', justifyContent: 'center',
+  },
+  h1: { fontFamily: fonts.headingBold, fontSize: 22, color: colors.text, letterSpacing: -0.4 },
+  card: {
+    backgroundColor: colors.surface, borderRadius: radius.lg - 4, padding: 16,
+    borderWidth: 1, borderColor: colors.hairline,
+  },
+  smallLabel: { fontSize: 11, letterSpacing: 0.8, textTransform: 'uppercase', color: textAlpha(0.5), fontFamily: fonts.bodyMedium },
   listRow: {
-    flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 4,
+    flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 13, paddingHorizontal: 14,
   },
-  dot: { width: 10, height: 10, borderRadius: 5 },
-  avatar: {
-    width: 34, height: 34, borderRadius: 17, backgroundColor: colors.accent,
-    alignItems: 'center', justifyContent: 'center',
+  dot: {
+    width: 9, height: 9, borderRadius: 5,
+    shadowOpacity: 0.8, shadowRadius: 6, shadowOffset: { width: 0, height: 0 },
   },
-  avatarText: { color: colors.onAccent, fontFamily: fonts.heading, fontSize: 13 },
-  rowTitle: { fontSize: 14, color: colors.text },
-  rowSubtitle: { fontSize: 11, color: textAlpha(0.5), marginTop: 2 },
-  emptyState: { textAlign: 'center', paddingVertical: 32, color: textAlpha(0.45), fontSize: 13 },
+  rowTitle: { fontSize: 14.5, color: colors.text, fontFamily: fonts.bodyMedium },
+  rowSubtitle: { fontSize: 12, color: textAlpha(0.5), marginTop: 2 },
+  emptyWrap: { alignItems: 'center', paddingVertical: 36, gap: 12 },
+  emptyIcon: {
+    width: 52, height: 52, borderRadius: 18, backgroundColor: colors.surface2,
+    borderWidth: 1, borderColor: colors.hairline, alignItems: 'center', justifyContent: 'center',
+  },
+  emptyState: { textAlign: 'center', color: textAlpha(0.45), fontSize: 13 },
   seg: {
-    flexDirection: 'row', borderWidth: 1, borderColor: colors.divider, borderRadius: radius.md,
-    overflow: 'hidden', alignSelf: 'flex-start',
+    flexDirection: 'row', backgroundColor: colors.surface, borderRadius: radius.pill, padding: 4,
+    borderWidth: 1, borderColor: colors.hairline, alignSelf: 'flex-start',
   },
-  segOpt: { paddingVertical: 7, paddingHorizontal: 12 },
-  segOptBorder: { borderLeftWidth: 1, borderLeftColor: colors.divider },
-  segLabel: { fontSize: 13, fontFamily: fonts.body },
-  chip: { paddingVertical: 7, paddingHorizontal: 13, borderRadius: 100, borderWidth: 1 },
-  progressTrack: { height: 6, borderRadius: 3, backgroundColor: colors.neutral800, overflow: 'hidden' },
-  progressFill: { height: '100%', borderRadius: 3 },
-  toggleTrack: { width: 40, height: 22, borderRadius: 12, padding: 2, flexDirection: 'row' },
-  toggleThumb: { width: 18, height: 18, borderRadius: 9, backgroundColor: colors.bg },
+  segIndicator: {
+    position: 'absolute', top: 4, bottom: 4, borderRadius: radius.pill, backgroundColor: colors.accent, ...shadow.glow,
+  },
+  segOpt: { paddingVertical: 8, paddingHorizontal: 15, borderRadius: radius.pill },
+  segLabel: { fontSize: 13 },
+  chip: { paddingVertical: 8, paddingHorizontal: 14, borderRadius: radius.pill, borderWidth: 1 },
+  progressTrack: { height: 8, borderRadius: 4, backgroundColor: colors.neutral800, overflow: 'hidden' },
+  progressFill: { height: '100%', borderRadius: 4 },
+  toggleTrack: { width: 46, height: 26, borderRadius: 13, padding: 3 },
+  toggleThumb: { width: 20, height: 20, borderRadius: 10, backgroundColor: '#fff', ...shadow.sm },
   checkbox: {
-    width: 20, height: 20, borderRadius: 5, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center',
+    width: 22, height: 22, borderRadius: 7, borderWidth: 1.6, alignItems: 'center', justifyContent: 'center',
   },
   radioOuter: {
-    width: 16, height: 16, borderRadius: 8, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center',
+    width: 18, height: 18, borderRadius: 9, borderWidth: 1.6, alignItems: 'center', justifyContent: 'center',
   },
-  radioInner: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.accent },
-  fieldLabel: { fontSize: 12, color: textAlpha(0.7), marginBottom: 5 },
+  radioInner: { width: 9, height: 9, borderRadius: 5, backgroundColor: colors.accent },
+  fieldLabel: { fontSize: 12, color: textAlpha(0.6), marginBottom: 6, fontFamily: fonts.bodyMedium, letterSpacing: 0.2 },
   input: {
-    minHeight: 40, paddingHorizontal: 12, paddingVertical: 8, fontSize: 14, color: colors.text,
-    backgroundColor: colors.bg, borderWidth: 1, borderColor: colors.divider, borderRadius: radius.md,
+    minHeight: 46, paddingHorizontal: 14, paddingVertical: 11, fontSize: 14.5, color: colors.text, justifyContent: 'center',
+    backgroundColor: colors.surface2, borderWidth: 1, borderColor: colors.divider, borderRadius: 14,
+  },
+  amountWrap: {
+    marginBottom: 22, paddingVertical: 18, borderRadius: 20, backgroundColor: colors.bg,
+    borderWidth: 1, borderColor: colors.hairline,
   },
   btnPrimary: {
-    height: 44, borderRadius: radius.md, borderWidth: 1, borderColor: colors.accent,
-    alignItems: 'center', justifyContent: 'center', width: '100%',
+    height: 50, borderRadius: 16, overflow: 'hidden',
+    alignItems: 'center', justifyContent: 'center', width: '100%', ...shadow.glow,
   },
-  btnPrimaryLabel: { color: colors.accent, fontFamily: fonts.bodyMedium, fontSize: 14 },
+  btnPrimaryLabel: { color: colors.onAccent, fontFamily: fonts.headingSemibold, fontSize: 15, letterSpacing: 0.2 },
   btnSecondary: {
-    height: 44, borderRadius: radius.md, borderWidth: 1, borderColor: colors.divider,
+    height: 50, borderRadius: 16, borderWidth: 1, borderColor: colors.divider, backgroundColor: colors.surface2,
     alignItems: 'center', justifyContent: 'center', width: '100%',
   },
-  btnSecondaryLabel: { color: colors.text, fontFamily: fonts.body, fontSize: 14 },
+  btnSecondaryLabel: { color: colors.text, fontFamily: fonts.bodyMedium, fontSize: 14.5 },
   btnDashed: {
-    borderWidth: 1, borderStyle: 'dashed', borderColor: colors.divider, borderRadius: radius.md,
-    paddingVertical: 12, alignItems: 'center', width: '100%',
+    borderWidth: 1.2, borderStyle: 'dashed', borderColor: tint(colors.accent, 0.4), borderRadius: 16,
+    backgroundColor: tint(colors.accent, 0.05), paddingVertical: 14, alignItems: 'center', width: '100%',
   },
-  btnDashedLabel: { color: colors.accent, fontSize: 13 },
-  ghostLabel: { color: colors.accent, fontSize: 13 },
+  btnDashedLabel: { color: colors.accent, fontSize: 13.5, fontFamily: fonts.bodyMedium },
+  ghostLabel: { color: colors.accent, fontSize: 13, fontFamily: fonts.bodyMedium },
 });
 
 export { styles as sharedStyles };

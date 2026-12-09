@@ -3,7 +3,8 @@ import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { useStore } from '../store/useStore';
 import { colors, fonts, textAlpha } from '../theme';
 import { catById, dayFmt, fmtAbs, txSign } from '../store/helpers';
-import { SegmentedTabs, TextField, resolveColor, EmptyState } from '../components/primitives';
+import { SegmentedTabs, TextField, resolveColor, EmptyState, IconTile } from '../components/primitives';
+import { FadeIn } from '../components/motion';
 import type { Transaction } from '../store/types';
 
 const FILTERS: { label: string; value: 'all' | 'expense' | 'income' | 'tagged' }[] = [
@@ -43,13 +44,14 @@ export function ActivityScreen() {
         </Pressable>
       )}
 
-      {groups.map((grp) => (
-        <View key={grp.date} style={{ marginBottom: 18 }}>
+      {groups.map((grp, gi) => (
+        <FadeIn key={grp.date} delay={Math.min(gi, 6) * 50} style={{ marginBottom: 18 }}>
           <View style={styles.groupHeader}>
             <Text style={styles.groupDate}>{grp.date}</Text>
             <Text style={styles.groupNet}>Net {grp.netLabel}</Text>
           </View>
-          {grp.items.map((t) => {
+          <View style={styles.groupCard}>
+          {grp.items.map((t, ti) => {
             const cat = catById(s, t.catId);
             const editable = t.type === 'income' || t.type === 'expense';
             const sign = txSign(t);
@@ -58,11 +60,9 @@ export function ActivityScreen() {
                 key={t.id}
                 disabled={!editable}
                 onPress={() => editable && s.openTxModal(t.type as 'income' | 'expense', t.id)}
-                style={styles.txRow}
+                style={({ pressed }) => [styles.txRow, ti > 0 && styles.txRowBorder, pressed && { opacity: 0.6 }]}
               >
-                <View style={[styles.txAvatar, { backgroundColor: resolveColor(cat.color) }]}>
-                  <Text style={styles.txAvatarText}>{t.title.charAt(0).toUpperCase()}</Text>
-                </View>
+                <IconTile color={resolveColor(cat.color)} label={t.title.charAt(0).toUpperCase()} size={40} />
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={styles.rowTitle} numberOfLines={1}>{t.title}</Text>
                   <View style={{ flexDirection: 'row', alignItems: 'center' }}>
@@ -80,7 +80,8 @@ export function ActivityScreen() {
               </Pressable>
             );
           })}
-        </View>
+          </View>
+        </FadeIn>
       ))}
       {groups.length === 0 && <EmptyState text="No transactions match." />}
     </ScrollView>
@@ -89,17 +90,19 @@ export function ActivityScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
-  content: { padding: 20, paddingTop: 24, paddingBottom: 116 },
-  h1: { fontFamily: fonts.bodyMedium, fontSize: 19, color: colors.text, marginBottom: 16 },
+  content: { padding: 20, paddingTop: 24, paddingBottom: 130 },
+  h1: { fontFamily: fonts.headingBold, fontSize: 26, color: colors.text, marginBottom: 16, letterSpacing: -0.6 },
+  groupCard: { backgroundColor: colors.surface, borderRadius: 20, borderWidth: 1, borderColor: colors.hairline, paddingHorizontal: 14 },
+  txRowBorder: { borderTopWidth: 1, borderTopColor: colors.divider },
   groupHeader: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 8 },
-  groupDate: { fontSize: 12, fontFamily: fonts.bodyMedium, color: textAlpha(0.6) },
+  groupDate: { fontSize: 12, fontFamily: fonts.headingSemibold, color: textAlpha(0.6), textTransform: 'uppercase', letterSpacing: 0.6 },
   groupNet: { fontSize: 11, color: textAlpha(0.45) },
-  txRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, paddingHorizontal: 4 },
+  txRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
   txAvatar: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   txAvatarText: { color: colors.bg, fontFamily: fonts.bodyMedium, fontSize: 14 },
-  rowTitle: { fontSize: 14, color: colors.text },
+  rowTitle: { fontSize: 14.5, color: colors.text, fontFamily: fonts.bodyMedium },
   mutedTiny: { fontSize: 11, color: textAlpha(0.5) },
-  txAmount: { fontFamily: fonts.bodyMedium, fontSize: 14 },
+  txAmount: { fontFamily: fonts.headingSemibold, fontSize: 14.5 },
   tagLink: { color: colors.accent },
   tagFilterChip: {
     alignSelf: 'flex-start', borderWidth: 1, borderColor: colors.accent, borderRadius: 12,

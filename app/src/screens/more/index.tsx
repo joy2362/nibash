@@ -1,7 +1,8 @@
 import React from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { useStore } from '../../store/useStore';
-import { colors, fonts, textAlpha } from '../../theme';
+import { colors, fonts, textAlpha, tint } from '../../theme';
+import { PressableScale } from '../../components/motion';
 import {
   catById, accById, personById, debtRemaining, fmtAbs, dayFmt, accountBalances,
   expenseTotalFor, monthShort, txSign, dueRecurringTransactions, rangeTotals, rangeLabel,
@@ -27,6 +28,8 @@ const MENU: { key: any; label: string }[] = [
   { key: 'moreSettings', label: 'Settings' },
 ];
 
+const MENU_DOTS = ['teal300', 'accent', 'info', 'expense', 'warning', 'income', 'teal300', 'accent', 'info', 'income', 'neutral500'];
+
 export function MoreMenuScreen() {
   const s = useStore();
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -49,7 +52,7 @@ export function MoreMenuScreen() {
         {MENU.map((m, i) => (
           <ListRow
             key={m.key}
-            dot="accent400"
+            dot={MENU_DOTS[i % MENU_DOTS.length]}
             title={m.label}
             right={<Text style={styles.mutedSmall}>{previewFor(m.key)}</Text>}
             onPress={() => s.setDash(m.key)}
@@ -665,16 +668,16 @@ function Screen({ children }: { children: React.ReactNode }) {
 
 function AddBtn({ label, onPress }: { label: string; onPress: () => void }) {
   return (
-    <Pressable onPress={onPress} style={{ borderWidth: 1, borderColor: colors.divider, borderRadius: 12, paddingVertical: 6, paddingHorizontal: 12 }}>
-      <Text style={{ color: colors.accent, fontSize: 12 }}>{label}</Text>
-    </Pressable>
+    <PressableScale onPress={onPress} scaleTo={0.92} style={{ backgroundColor: tint(colors.accent, 0.14), borderWidth: 1, borderColor: tint(colors.accent, 0.35), borderRadius: 999, paddingVertical: 7, paddingHorizontal: 14 }}>
+      <Text style={{ color: colors.accent, fontSize: 12.5, fontFamily: fonts.headingSemibold }}>{label}</Text>
+    </PressableScale>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
-  content: { padding: 20, paddingTop: 24, paddingBottom: 116 },
-  h1: { fontFamily: fonts.bodyMedium, fontSize: 19, color: colors.text, marginBottom: 16 },
+  content: { padding: 20, paddingTop: 24, paddingBottom: 130 },
+  h1: { fontFamily: fonts.headingBold, fontSize: 26, letterSpacing: -0.6, color: colors.text, marginBottom: 16 },
   h2: { fontFamily: fonts.bodyMedium, fontSize: 18, color: colors.text },
   headerRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 16 },
   rowText: { fontSize: 14, color: colors.text },

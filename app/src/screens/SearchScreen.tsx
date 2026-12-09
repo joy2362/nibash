@@ -75,7 +75,7 @@ export function SearchScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
-  content: { padding: 20, paddingTop: 24, paddingBottom: 116 },
+  content: { padding: 20, paddingTop: 24, paddingBottom: 130 },
   searchRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 16 },
   input: {
     flex: 1, height: 40, paddingHorizontal: 12, fontSize: 14, color: colors.text,

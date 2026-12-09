@@ -3,7 +3,7 @@ import { View, StyleSheet } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import {
-  useFonts, Inter_400Regular, Inter_500Medium, Inter_600SemiBold,
+  useFonts, Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold,
 } from '@expo-google-fonts/inter';
 import { NotoSansBengali_400Regular } from '@expo-google-fonts/noto-sans-bengali';
 
@@ -67,7 +67,7 @@ function Dashboard() {
 
 export default function App() {
   const [fontsLoaded] = useFonts({
-    Inter_400Regular, Inter_500Medium, Inter_600SemiBold, NotoSansBengali_400Regular,
+    Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, NotoSansBengali_400Regular,
   });
   const [dbReady, setDbReady] = useState(false);
   const screen = useStore((s) => s.screen);

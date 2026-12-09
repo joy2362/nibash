@@ -1,12 +1,15 @@
 import React from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { useStore } from '../store/useStore';
-import { colors, fonts, textAlpha } from '../theme';
+import { LinearGradient } from 'expo-linear-gradient';
+import Svg, { Path } from 'react-native-svg';
+import { colors, fonts, textAlpha, tint, gradients } from '../theme';
+import { FadeIn, PressableScale } from '../components/motion';
 import {
   monthLabel, monthShort, monthKey, monthTotals, fmtAbs, fmtSigned, dayFmt, computePie, catById, txSign, accountBalances,
 } from '../store/helpers';
 import { today, toDateStr } from '../store/now';
-import { Card, ChevronLeft, ChevronRight, ProgressBar, resolveColor, SearchIcon } from '../components/primitives';
+import { Card, ChevronLeft, ChevronRight, ProgressBar, resolveColor, SearchIcon, IconTile, EmptyState } from '../components/primitives';
 import { Sparkline, Donut } from '../components/charts';
 import type { Transaction } from '../store/types';
 
@@ -70,233 +73,432 @@ export function HomeScreen() {
     .slice(0, 6)
     .map((t) => txView(s, t));
 
+  const meName = s.profiles.find((p) => p.id === 'me')?.name || s.profiles[0]?.name || 'there';
+  const hour = now.getHours();
+  const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+  const weekTotal = dayTotals.reduce((sum, v) => sum + v, 0);
+  const expenseTotal = pieLegend.length ? totals.expense : 0;
+  const [chartW, setChartW] = React.useState(0);
+  let d = 0;
+  const next = () => (d += 60);
+
+  const quick: { label: string; color: string; icon: string; onPress: () => void }[] = [
+    { label: 'Expense', color: colors.expense, icon: 'M12 5v14M6 13l6 6 6-6', onPress: s.openExpenseModal },
+    { label: 'Income', color: colors.income, icon: 'M12 19V5M6 11l6-6 6 6', onPress: s.openIncomeModal },
+    { label: 'Transfer', color: colors.info, icon: 'M4 8h14l-3-3M20 16H6l3 3', onPress: s.openTransferModal },
+    { label: 'Reports', color: colors.accent, icon: 'M5 19V11M12 19V5M19 19v-6', onPress: () => s.setDash('moreReports') },
+  ];
+
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-      <View style={styles.monthRow}>
-        <Pressable onPress={s.monthPrev} hitSlop={8}><ChevronLeft size={16} color={textAlpha(0.55)} /></Pressable>
-        <Pressable onPress={s.openMonthPicker}><Text style={styles.monthLabel}>{monthLabel(off)}</Text></Pressable>
-        <Pressable onPress={s.monthNext} hitSlop={8}><ChevronRight size={16} color={textAlpha(0.55)} /></Pressable>
-      </View>
-      {off !== 0 && (
-        <Pressable onPress={s.monthToday} style={styles.todayPill}>
-          <Text style={styles.todayPillLabel}>Today</Text>
-        </Pressable>
-      )}
+      <FadeIn delay={0}>
+        <View style={styles.greetingRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.greeting}>{greeting} 👋</Text>
+            <Text style={styles.meName} numberOfLines={1}>{meName}</Text>
+          </View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <PressableScale onPress={s.openSearch} style={styles.iconBtn} scaleTo={0.9}>
+              <SearchIcon size={18} />
+            </PressableScale>
+            <PressableScale onPress={() => s.setDash('moreProfiles')} scaleTo={0.9}>
+              <LinearGradient colors={gradients.gold} style={styles.avatar}>
+                <Text style={styles.avatarText}>{meName.charAt(0).toUpperCase()}</Text>
+              </LinearGradient>
+            </PressableScale>
+          </View>
+        </View>
 
-      <View style={styles.greetingRow}>
-        <View>
-          <Text style={styles.greeting}>Good to see you,</Text>
-          <Text style={styles.meName}>{s.profiles.find((p) => p.id === 'me')?.name || s.profiles[0].name}</Text>
+        <View style={styles.monthRow}>
+          <PressableScale onPress={s.monthPrev} hitSlop={8} scaleTo={0.85} hapticKind="select" style={styles.monthArrow}>
+            <ChevronLeft size={15} color={textAlpha(0.7)} />
+          </PressableScale>
+          <PressableScale onPress={s.openMonthPicker} style={styles.monthPill} scaleTo={0.95}>
+            <Text style={styles.monthLabel}>{monthLabel(off)}</Text>
+          </PressableScale>
+          <PressableScale onPress={s.monthNext} hitSlop={8} scaleTo={0.85} hapticKind="select" style={styles.monthArrow}>
+            <ChevronRight size={15} color={textAlpha(0.7)} />
+          </PressableScale>
+          {off !== 0 && (
+            <PressableScale onPress={s.monthToday} style={styles.todayPill} scaleTo={0.9}>
+              <Text style={styles.todayPillLabel}>Today</Text>
+            </PressableScale>
+          )}
         </View>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-          <Pressable onPress={s.openSearch} style={styles.iconBtn}>
-            <SearchIcon />
-          </Pressable>
-          <View style={styles.avatar}><Text style={styles.avatarText}>{(s.profiles.find((p) => p.id === 'me')?.name || s.profiles[0].name).charAt(0).toUpperCase()}</Text></View>
-        </View>
-      </View>
+      </FadeIn>
 
       {s.widgets.balance && (
-        <Card style={{ marginBottom: 14 }}>
-          <Text style={styles.smallLabel}>Total balance</Text>
-          <Text style={styles.balanceValue}>{s.currency}{fmtSigned(totalBalance)}</Text>
-          <Text style={styles.balanceDelta}>{(pct >= 0 ? '+' : '') + pct}% vs. {monthShort(off - 1)}</Text>
-        </Card>
+        <FadeIn delay={next()}>
+          <LinearGradient colors={gradients.hero} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.hero}>
+            <View style={styles.heroOrb} />
+            <View style={styles.heroOrb2} />
+            <Text style={styles.heroLabel}>Total balance</Text>
+            <Text style={styles.balanceValue} numberOfLines={1} adjustsFontSizeToFit>
+              <Text style={styles.balanceCurrency}>{s.currency}</Text>{fmtSigned(totalBalance)}
+            </Text>
+            <View style={[styles.deltaChip, { backgroundColor: pct >= 0 ? tint(colors.income, 0.18) : tint(colors.expense, 0.18) }]}>
+              <Text style={[styles.deltaText, { color: pct >= 0 ? '#8fe0a4' : '#ffa59a' }]}>
+                {pct >= 0 ? '▲' : '▼'} {Math.abs(pct)}% net vs. {monthShort(off - 1)}
+              </Text>
+            </View>
+            {s.widgets.incomeExpense && (
+              <View style={styles.heroStats}>
+                <View style={styles.heroStat}>
+                  <View style={[styles.heroStatIcon, { backgroundColor: tint(colors.income, 0.22) }]}>
+                    <Svg width={14} height={14} viewBox="0 0 24 24" fill="none"><Path d="M12 19V5M6 11l6-6 6 6" stroke={colors.income} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" /></Svg>
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.heroStatLabel}>Income</Text>
+                    <Text style={styles.heroStatValue} numberOfLines={1}>+{s.currency}{fmtAbs(totals.income)}</Text>
+                  </View>
+                </View>
+                <View style={styles.heroDivider} />
+                <View style={styles.heroStat}>
+                  <View style={[styles.heroStatIcon, { backgroundColor: tint(colors.expense, 0.22) }]}>
+                    <Svg width={14} height={14} viewBox="0 0 24 24" fill="none"><Path d="M12 5v14M6 13l6 6 6-6" stroke={colors.expense} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" /></Svg>
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.heroStatLabel}>Expense</Text>
+                    <Text style={styles.heroStatValue} numberOfLines={1}>−{s.currency}{fmtAbs(totals.expense)}</Text>
+                  </View>
+                </View>
+              </View>
+            )}
+          </LinearGradient>
+        </FadeIn>
       )}
 
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 20 }} contentContainerStyle={{ gap: 10 }}>
-        {s.accounts.map((a) => {
-          const bal = balances[a.id] ?? 0;
-          return (
-            <Pressable key={a.id} onPress={() => s.openAccountDetail(a.id)} style={styles.accountChip}>
-              <Text style={styles.accountChipName} numberOfLines={1}>{a.name}</Text>
-              <Text style={styles.accountChipBalance}>{(bal < 0 ? '−' : '') + s.currency + fmtAbs(bal)}</Text>
-            </Pressable>
-          );
-        })}
-      </ScrollView>
-
-      {s.widgets.incomeExpense && (
-        <View style={styles.grid2}>
-          <Card style={{ flex: 1 }}>
-            <Text style={styles.smallLabel}>Income</Text>
-            <Text style={[styles.gridValue, { color: colors.income }]}>+{s.currency}{fmtAbs(totals.income)}</Text>
-          </Card>
-          <Card style={{ flex: 1 }}>
-            <Text style={styles.smallLabel}>Expense</Text>
-            <Text style={[styles.gridValue, { color: colors.expense }]}>−{s.currency}{fmtAbs(totals.expense)}</Text>
-          </Card>
+      <FadeIn delay={next()}>
+        <View style={styles.quickRow}>
+          {quick.map((q) => (
+            <PressableScale key={q.label} onPress={q.onPress} style={styles.quickBtn} scaleTo={0.9}>
+              <View style={[styles.quickIcon, { backgroundColor: tint(q.color, 0.14), borderColor: tint(q.color, 0.28) }]}>
+                <Svg width={20} height={20} viewBox="0 0 24 24" fill="none">
+                  <Path d={q.icon} stroke={q.color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+                </Svg>
+              </View>
+              <Text style={styles.quickLabel}>{q.label}</Text>
+            </PressableScale>
+          ))}
         </View>
+      </FadeIn>
+
+      {s.accounts.length > 0 && (
+        <FadeIn delay={next()}>
+          <View style={styles.sectionHead}>
+            <Text style={styles.sectionTitle}>Accounts</Text>
+            <PressableScale onPress={() => s.setDash('moreAccounts')} scaleTo={0.92}><Text style={styles.ghostLink}>Manage</Text></PressableScale>
+          </View>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 24, marginHorizontal: -20 }} contentContainerStyle={{ gap: 10, paddingHorizontal: 20 }}>
+            {s.accounts.map((a, i) => {
+              const bal = balances[a.id] ?? 0;
+              const hue = ACCOUNT_HUES[i % ACCOUNT_HUES.length];
+              return (
+                <PressableScale key={a.id} onPress={() => s.openAccountDetail(a.id)} style={styles.accountCard} scaleTo={0.95}>
+                  <View style={[styles.accountStripe, { backgroundColor: hue }]} />
+                  <IconTile color={hue} label={a.name.charAt(0).toUpperCase()} size={32} />
+                  <Text style={styles.accountChipName} numberOfLines={1}>{a.name}</Text>
+                  <Text style={[styles.accountChipBalance, bal < 0 && { color: colors.expense }]} numberOfLines={1}>{(bal < 0 ? '−' : '') + s.currency + fmtAbs(bal)}</Text>
+                </PressableScale>
+              );
+            })}
+          </ScrollView>
+        </FadeIn>
       )}
 
       {s.widgets.budget && (
-        <Card onPress={s.goBudgets} style={{ marginBottom: 14 }}>
-          <View style={styles.rowBetween}>
-            <Text style={styles.cardTitle}>Monthly budget</Text>
-            <Text style={styles.mutedSmall}>{s.currency}{fmtAbs(budgetSpent)} / {s.currency}{fmtAbs(budgetTotal)}</Text>
-          </View>
-          <ProgressBar pct={budgetTotal ? (budgetSpent / budgetTotal) * 100 : 0} />
-          <Text style={styles.mutedTiny}>{s.currency}{fmtAbs(Math.max(0, budgetTotal - budgetSpent))} remaining across {s.budgets.length} budgets</Text>
-        </Card>
+        <FadeIn delay={next()}>
+          <Card onPress={s.goBudgets} style={styles.widget}>
+            <View style={styles.widgetHead}>
+              <IconTile color={colors.accent} size={34}><GlyphPath d="M4 12a8 8 0 1016 0 8 8 0 00-16 0zM12 4v8l5 3" color={colors.accent} /></IconTile>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.cardTitle}>Monthly budget</Text>
+                <Text style={styles.mutedTiny}>{s.currency}{fmtAbs(Math.max(0, budgetTotal - budgetSpent))} left · {s.budgets.length} budgets</Text>
+              </View>
+              <Text style={styles.widgetPct}>{budgetTotal ? Math.round((budgetSpent / budgetTotal) * 100) : 0}%</Text>
+            </View>
+            <ProgressBar pct={budgetTotal ? (budgetSpent / budgetTotal) * 100 : 0} />
+            <View style={[styles.rowBetween, { marginTop: 8, marginBottom: 0 }]}>
+              <Text style={styles.mutedTiny}>Spent {s.currency}{fmtAbs(budgetSpent)}</Text>
+              <Text style={styles.mutedTiny}>of {s.currency}{fmtAbs(budgetTotal)}</Text>
+            </View>
+          </Card>
+        </FadeIn>
+      )}
+
+      {(s.widgets.debts || s.widgets.subscriptions) && (
+        <FadeIn delay={next()} style={styles.grid2}>
+          {s.widgets.debts && (
+            <Card onPress={s.goDebts} style={{ flex: 1 }}>
+              <Text style={styles.smallLabel}>I owe</Text>
+              <Text style={[styles.gridValue, { color: colors.expense }]} numberOfLines={1}>{s.currency}{fmtAbs(iOweTotal)}</Text>
+              <View style={styles.miniDivider} />
+              <Text style={styles.smallLabel}>Owed to me</Text>
+              <Text style={[styles.gridValue, { color: colors.income }]} numberOfLines={1}>{s.currency}{fmtAbs(owedToMeTotal)}</Text>
+            </Card>
+          )}
+          {s.widgets.subscriptions && (
+            <Card onPress={s.goSubscriptions} style={{ flex: 1, justifyContent: 'space-between' }}>
+              <IconTile color={colors.info} size={34}><GlyphPath d="M4 12a8 8 0 0114-5.3M20 12a8 8 0 01-14 5.3M18 3v4h-4M6 21v-4h4" color={colors.info} /></IconTile>
+              <View style={{ marginTop: 14 }}>
+                <Text style={styles.smallLabel}>Subscriptions</Text>
+                <Text style={styles.gridValue} numberOfLines={1}>{s.currency}{fmtAbs(subsMonthly)}<Text style={styles.mutedSmall}>/mo</Text></Text>
+                <Text style={styles.mutedTiny}>{s.subscriptions.length} active</Text>
+              </View>
+            </Card>
+          )}
+        </FadeIn>
       )}
 
       {s.widgets.bills && (
-        <Card onPress={s.goBills} style={{ marginBottom: 14 }}>
-          <Text style={[styles.cardTitle, { marginBottom: 10 }]}>Upcoming bills</Text>
-          {upcomingBills.slice(0, 2).map((b) => (
-            <View key={b.id} style={styles.rowBetween}>
-              <Text style={styles.rowSmall}>{b.name} · {dayFmt(b.dueDate)}</Text>
-              <Text style={styles.rowSmallHeading}>{s.currency}{fmtAbs(b.amount)}</Text>
+        <FadeIn delay={next()}>
+          <Card onPress={s.goBills} style={styles.widget}>
+            <View style={styles.widgetHead}>
+              <IconTile color={colors.warning} size={34}><GlyphPath d="M6 3h12v18l-3-2-3 2-3-2-3 2V3zM9 8h6M9 12h6" color={colors.warning} /></IconTile>
+              <Text style={[styles.cardTitle, { flex: 1 }]}>Upcoming bills</Text>
+              <View style={styles.countBadge}><Text style={styles.countBadgeText}>{upcomingBills.length}</Text></View>
             </View>
-          ))}
-          {upcomingBills.length === 0 && <Text style={styles.mutedTiny}>Nothing due soon.</Text>}
-        </Card>
+            {upcomingBills.slice(0, 3).map((b) => (
+              <View key={b.id} style={styles.billRow}>
+                <View style={styles.billDate}>
+                  <Text style={styles.billDateText}>{dayFmt(b.dueDate)}</Text>
+                </View>
+                <Text style={[styles.rowSmall, { flex: 1 }]} numberOfLines={1}>{b.name}</Text>
+                <Text style={styles.rowSmallHeading}>{s.currency}{fmtAbs(b.amount)}</Text>
+              </View>
+            ))}
+            {upcomingBills.length === 0 && <Text style={styles.mutedTiny}>Nothing due soon. 🎉</Text>}
+          </Card>
+        </FadeIn>
       )}
 
-      {s.widgets.debts && (
-        <Card onPress={s.goDebts} style={{ marginBottom: 14, flexDirection: 'row', gap: 12 }}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.smallLabel}>I owe</Text>
-            <Text style={[styles.gridValue, { color: colors.expense }]}>{s.currency}{fmtAbs(iOweTotal)}</Text>
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.smallLabel}>Owed to me</Text>
-            <Text style={[styles.gridValue, { color: colors.income }]}>{s.currency}{fmtAbs(owedToMeTotal)}</Text>
-          </View>
-        </Card>
-      )}
-
-      {s.widgets.shopping && topList && (
-        <Card onPress={s.goShopping} style={{ marginBottom: 14 }}>
-          <View style={styles.rowBetween}>
-            <Text style={styles.cardTitle}>{topList.name}</Text>
-            <Text style={styles.mutedSmall}>{topChecked}/{topList.items.length}</Text>
-          </View>
-          <ProgressBar pct={topList.items.length ? (topChecked / topList.items.length) * 100 : 0} />
-        </Card>
-      )}
-
-      {s.widgets.goals && topGoal && (
-        <Card onPress={s.goGoals} style={{ marginBottom: 14 }}>
-          <View style={styles.rowBetween}>
-            <Text style={styles.cardTitle}>{topGoal.name}</Text>
-            <Text style={styles.mutedSmall}>{topGoal.target > 0 ? Math.min(100, Math.round((topGoal.saved / topGoal.target) * 100)) : 0}%</Text>
-          </View>
-          <ProgressBar pct={topGoal.target > 0 ? (topGoal.saved / topGoal.target) * 100 : 0} />
-        </Card>
-      )}
-
-      {s.widgets.subscriptions && (
-        <Card onPress={s.goSubscriptions} style={{ marginBottom: 14, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' }}>
-          <Text style={styles.cardTitle}>Subscriptions</Text>
-          <Text style={styles.mutedSmall}>{s.currency}{fmtAbs(subsMonthly)}/mo</Text>
-        </Card>
+      {((s.widgets.shopping && topList) || (s.widgets.goals && topGoal)) && (
+        <FadeIn delay={next()} style={styles.grid2}>
+          {s.widgets.goals && topGoal && (
+            <Card onPress={s.goGoals} style={{ flex: 1 }}>
+              <View style={{ alignItems: 'center', marginBottom: 10 }}>
+                <Donut legend={[{ name: topGoal.name, color: 'accent', pct: topGoal.target > 0 ? Math.min(100, (topGoal.saved / topGoal.target) * 100) : 0 }]} size={78} stroke={9}>
+                  <Text style={styles.ringPct}>{topGoal.target > 0 ? Math.min(100, Math.round((topGoal.saved / topGoal.target) * 100)) : 0}%</Text>
+                </Donut>
+              </View>
+              <Text style={[styles.cardTitle, { textAlign: 'center' }]} numberOfLines={1}>{topGoal.name}</Text>
+              <Text style={[styles.mutedTiny, { textAlign: 'center' }]} numberOfLines={1}>{s.currency}{fmtAbs(topGoal.saved)} saved</Text>
+            </Card>
+          )}
+          {s.widgets.shopping && topList && (
+            <Card onPress={s.goShopping} style={{ flex: 1, justifyContent: 'space-between' }}>
+              <IconTile color={colors.teal300} size={34}><GlyphPath d="M5 7h14l-1.4 10.2a2 2 0 01-2 1.8H8.4a2 2 0 01-2-1.8L5 7zM9 7a3 3 0 016 0" color={colors.teal300} /></IconTile>
+              <View style={{ marginTop: 14 }}>
+                <Text style={styles.cardTitle} numberOfLines={1}>{topList.name}</Text>
+                <Text style={[styles.mutedTiny, { marginBottom: 8 }]}>{topChecked} of {topList.items.length} picked</Text>
+                <ProgressBar pct={topList.items.length ? (topChecked / topList.items.length) * 100 : 0} color={colors.teal300} />
+              </View>
+            </Card>
+          )}
+        </FadeIn>
       )}
 
       {s.widgets.profile && (
-        <Card style={{ marginBottom: 14 }}>
-          <Text style={[styles.cardTitle, { marginBottom: 10 }]}>Spending by profile</Text>
-          {profileRows.map((row) => (
-            <View key={row.name} style={styles.rowBetween}>
-              <Text style={styles.rowSmall}>{row.name}</Text>
-              <Text style={styles.rowSmallHeading}>{s.currency}{row.amountFormatted}</Text>
-            </View>
-          ))}
-        </Card>
+        <FadeIn delay={next()}>
+          <Card style={styles.widget}>
+            <Text style={[styles.cardTitle, { marginBottom: 12 }]}>Spending by profile</Text>
+            {profileRows.map((row) => (
+              <View key={row.name} style={styles.billRow}>
+                <IconTile color={colors.accent} label={row.name.charAt(0).toUpperCase()} size={28} />
+                <Text style={[styles.rowSmall, { flex: 1 }]}>{row.name}</Text>
+                <Text style={styles.rowSmallHeading}>{s.currency}{row.amountFormatted}</Text>
+              </View>
+            ))}
+          </Card>
+        </FadeIn>
       )}
 
-      <View style={styles.rowBetween}>
-        <Text style={styles.cardTitle}>Spending, last 7 days</Text>
-        <Text style={styles.mutedSmall}>{s.currency}{fmtAbs(dayTotals.reduce((sum, v) => sum + v, 0))} total</Text>
-      </View>
-      <Card style={{ marginTop: 10, marginBottom: 20, paddingBottom: 10 }}>
-        <Sparkline values={dayTotals} />
-        <View style={styles.rowBetween}>
-          {trendLabels.map((lbl, i) => <Text key={i} style={styles.trendLabel}>{lbl}</Text>)}
-        </View>
-      </Card>
-
-      <Text style={[styles.cardTitle, { marginBottom: 10 }]}>Where it went</Text>
-      <Card style={{ marginBottom: 20, flexDirection: 'row', gap: 18, alignItems: 'center' }}>
-        <Donut legend={pieLegend} />
-        <View style={{ flex: 1, gap: 7 }}>
-          {pieLegend.map((row) => (
-            <View key={row.name} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: resolveColor(row.color) }} />
-              <Text style={styles.legendName} numberOfLines={1}>{row.name}</Text>
-              <Text style={styles.mutedSmall}>{row.pct}%</Text>
+      <FadeIn delay={next()}>
+        <Card style={styles.widget}>
+          <View style={styles.rowBetween}>
+            <View>
+              <Text style={styles.smallLabel}>Last 7 days</Text>
+              <Text style={styles.gridValue}>{s.currency}{fmtAbs(weekTotal)}</Text>
             </View>
-          ))}
-          {pieLegend.length === 0 && <Text style={styles.mutedTiny}>No expenses this month.</Text>}
-        </View>
-      </Card>
+            <View style={styles.liveChip}><View style={styles.liveDot} /><Text style={styles.liveText}>Spending</Text></View>
+          </View>
+          <View onLayout={(e) => setChartW(e.nativeEvent.layout.width)} style={{ marginTop: 6 }}>
+            {chartW > 0 && <Sparkline values={dayTotals} width={chartW} height={96} />}
+          </View>
+          <View style={[styles.rowBetween, { marginBottom: 0, marginTop: 4 }]}>
+            {trendLabels.map((lbl, i) => (
+              <Text key={i} style={[styles.trendLabel, i === trendLabels.length - 1 && { color: colors.accent, fontFamily: fonts.headingSemibold }]}>{lbl}</Text>
+            ))}
+          </View>
+        </Card>
+      </FadeIn>
+
+      <FadeIn delay={next()}>
+        <Card style={[styles.widget, { flexDirection: 'row', gap: 18, alignItems: 'center' }]}>
+          <Donut legend={pieLegend} size={120} stroke={14}>
+            <Text style={styles.donutCaption}>Spent</Text>
+            <Text style={styles.donutValue} numberOfLines={1} adjustsFontSizeToFit>{s.currency}{fmtCompact(expenseTotal)}</Text>
+          </Donut>
+          <View style={{ flex: 1, gap: 9 }}>
+            <Text style={styles.cardTitle}>Where it went</Text>
+            {pieLegend.slice(0, 5).map((row) => (
+              <View key={row.name} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <View style={{ width: 8, height: 8, borderRadius: 3, backgroundColor: resolveColor(row.color) }} />
+                <Text style={styles.legendName} numberOfLines={1}>{row.name}</Text>
+                <Text style={styles.legendPct}>{row.pct}%</Text>
+              </View>
+            ))}
+            {pieLegend.length === 0 && <Text style={styles.mutedTiny}>No expenses this month.</Text>}
+          </View>
+        </Card>
+      </FadeIn>
 
       {s.widgets.recent && (
-        <>
-          <View style={styles.rowBetween}>
-            <Text style={styles.cardTitle}>Recent activity</Text>
-            <Pressable onPress={s.viewAllActivity}><Text style={styles.ghostLink}>View all</Text></Pressable>
+        <FadeIn delay={next()}>
+          <View style={styles.sectionHead}>
+            <Text style={styles.sectionTitle}>Recent activity</Text>
+            <PressableScale onPress={s.viewAllActivity} scaleTo={0.92}><Text style={styles.ghostLink}>View all</Text></PressableScale>
           </View>
-          <View style={{ marginTop: 10 }}>
-            {recentTx.map((tx) => {
+          <View style={styles.txList}>
+            {recentTx.map((tx, i) => {
               const editable = tx.type === 'income' || tx.type === 'expense';
               return (
-              <Pressable key={tx.id} disabled={!editable} onPress={() => editable && s.openTxModal(tx.type as 'income' | 'expense', tx.id)} style={styles.txRow}>
-                <View style={[styles.txAvatar, { backgroundColor: resolveColor(tx.color) }]}>
-                  <Text style={styles.txAvatarText}>{tx.initial}</Text>
-                </View>
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text style={styles.rowTitle} numberOfLines={1}>{tx.title}</Text>
-                  <Text style={styles.mutedTiny}>{tx.category} · {tx.date}</Text>
-                </View>
-                <Text style={[styles.txAmount, { color: tx.amountColor }]}>{tx.amountLabel}</Text>
-              </Pressable>
+                <PressableScale
+                  key={tx.id}
+                  disabled={!editable}
+                  onPress={() => editable && s.openTxModal(tx.type as 'income' | 'expense', tx.id)}
+                  style={[styles.txRow, i > 0 && styles.txRowBorder]}
+                  scaleTo={0.98}
+                >
+                  <IconTile color={resolveColor(tx.color)} label={tx.initial} size={40} />
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={styles.rowTitle} numberOfLines={1}>{tx.title}</Text>
+                    <Text style={styles.mutedTiny} numberOfLines={1}>{tx.category} · {tx.date}</Text>
+                  </View>
+                  <Text style={[styles.txAmount, { color: tx.amountColor }]}>{tx.amountLabel}</Text>
+                </PressableScale>
               );
             })}
-            {recentTx.length === 0 && <Text style={styles.mutedTiny}>No transactions this month.</Text>}
+            {recentTx.length === 0 && <EmptyState text="No transactions this month yet." />}
           </View>
-        </>
+        </FadeIn>
       )}
     </ScrollView>
   );
 }
 
+const ACCOUNT_HUES = [colors.teal300, colors.accent, colors.info, '#c792ea', colors.income, colors.expense];
+
+function GlyphPath({ d, color }: { d: string; color: string }) {
+  return (
+    <Svg width={17} height={17} viewBox="0 0 24 24" fill="none">
+      <Path d={d} stroke={color} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
+    </Svg>
+  );
+}
+
+/** Short label for the donut centre (৳12.4k) — display only, lists still use fmtAbs. */
+function fmtCompact(n: number) {
+  const a = Math.abs(n);
+  if (a >= 10000000) return (a / 10000000).toFixed(1).replace(/\.0$/, '') + 'Cr';
+  if (a >= 100000) return (a / 100000).toFixed(1).replace(/\.0$/, '') + 'L';
+  if (a >= 1000) return (a / 1000).toFixed(1).replace(/\.0$/, '') + 'k';
+  return fmtAbs(a);
+}
+
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
-  content: { padding: 20, paddingTop: 24, paddingBottom: 116 },
-  monthRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 14, marginBottom: 6 },
-  monthLabel: { color: colors.text, fontFamily: fonts.bodyMedium, fontSize: 14 },
-  todayPill: {
-    alignSelf: 'center', borderWidth: 1, borderColor: colors.divider, borderRadius: 100,
-    paddingHorizontal: 10, paddingVertical: 4, marginBottom: 14,
+  content: { padding: 20, paddingTop: 16, paddingBottom: 130 },
+  greetingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 18 },
+  greeting: { fontSize: 13, color: textAlpha(0.55), marginBottom: 2 },
+  meName: { fontFamily: fonts.headingBold, fontSize: 24, color: colors.text, letterSpacing: -0.5 },
+  iconBtn: {
+    width: 42, height: 42, borderRadius: 14, backgroundColor: colors.surface2,
+    borderWidth: 1, borderColor: colors.hairline, alignItems: 'center', justifyContent: 'center',
   },
-  todayPillLabel: { color: colors.accent, fontSize: 11 },
-  greetingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 24 },
-  greeting: { fontSize: 13, color: textAlpha(0.6) },
-  meName: { fontFamily: fonts.bodyMedium, fontSize: 19, color: colors.text },
-  iconBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
-  avatar: { width: 38, height: 38, borderRadius: 19, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' },
-  avatarText: { color: colors.onAccent, fontFamily: fonts.bodyMedium, fontSize: 15 },
-  smallLabel: { fontSize: 11, letterSpacing: 0.5, textTransform: 'uppercase', color: textAlpha(0.55), marginBottom: 6 },
-  balanceValue: { fontFamily: fonts.bodyMedium, fontSize: 32, color: colors.text, letterSpacing: -0.3 },
-  balanceDelta: { fontSize: 12, color: colors.income, marginTop: 4 },
-  accountChip: { minWidth: 118, backgroundColor: colors.surface, borderRadius: 12, padding: 12 },
-  accountChipName: { fontSize: 11, color: textAlpha(0.55), marginBottom: 4 },
-  accountChipBalance: { fontFamily: fonts.bodyMedium, fontSize: 15, color: colors.text },
-  grid2: { flexDirection: 'row', gap: 12, marginBottom: 20 },
-  gridValue: { fontFamily: fonts.bodyMedium, fontSize: 17 },
-  rowBetween: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 8 },
-  cardTitle: { fontFamily: fonts.bodyMedium, fontSize: 14, color: colors.text },
-  mutedSmall: { fontSize: 12, color: textAlpha(0.55) },
-  mutedTiny: { fontSize: 11, color: textAlpha(0.5) },
-  rowSmall: { fontSize: 13, color: colors.text },
-  rowSmallHeading: { fontFamily: fonts.bodyMedium, fontSize: 13, color: colors.text },
-  trendLabel: { fontSize: 10, color: textAlpha(0.45), flex: 1, textAlign: 'center' },
-  legendName: { flex: 1, color: textAlpha(0.8), fontSize: 12 },
-  ghostLink: { color: colors.accent, fontSize: 12 },
-  txRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, paddingHorizontal: 4 },
-  txAvatar: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
-  txAvatarText: { color: colors.bg, fontFamily: fonts.bodyMedium, fontSize: 14 },
-  rowTitle: { fontSize: 14, color: colors.text },
-  txAmount: { fontFamily: fonts.bodyMedium, fontSize: 14 },
+  avatar: { width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  avatarText: { color: colors.onAccent, fontFamily: fonts.headingBold, fontSize: 16 },
+  monthRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 18 },
+  monthArrow: {
+    width: 32, height: 32, borderRadius: 10, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center',
+    borderWidth: 1, borderColor: colors.hairline,
+  },
+  monthPill: {
+    height: 32, paddingHorizontal: 14, borderRadius: 10, backgroundColor: colors.surface,
+    borderWidth: 1, borderColor: colors.hairline, justifyContent: 'center',
+  },
+  monthLabel: { color: colors.text, fontFamily: fonts.headingSemibold, fontSize: 13 },
+  todayPill: {
+    height: 32, paddingHorizontal: 12, borderRadius: 10, justifyContent: 'center', marginLeft: 'auto',
+    backgroundColor: tint(colors.accent, 0.14), borderWidth: 1, borderColor: tint(colors.accent, 0.35),
+  },
+  todayPillLabel: { color: colors.accent, fontSize: 12, fontFamily: fonts.headingSemibold },
+
+  hero: { borderRadius: 28, padding: 22, marginBottom: 20, overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)' },
+  heroOrb: { position: 'absolute', width: 220, height: 220, borderRadius: 110, right: -70, top: -90, backgroundColor: 'rgba(224,173,76,0.14)' },
+  heroOrb2: { position: 'absolute', width: 140, height: 140, borderRadius: 70, left: -50, bottom: -60, backgroundColor: 'rgba(111,195,173,0.12)' },
+  heroLabel: { fontSize: 12, letterSpacing: 0.8, textTransform: 'uppercase', color: 'rgba(255,255,255,0.65)', fontFamily: fonts.bodyMedium, marginBottom: 6 },
+  balanceValue: { fontFamily: fonts.headingBold, fontSize: 38, color: '#fff', letterSpacing: -1 },
+  balanceCurrency: { fontFamily: fonts.headingSemibold, fontSize: 26, color: colors.accent300 },
+  deltaChip: { alignSelf: 'flex-start', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5, marginTop: 10 },
+  deltaText: { fontSize: 12, fontFamily: fonts.headingSemibold },
+  heroStats: {
+    flexDirection: 'row', alignItems: 'center', marginTop: 20, padding: 12, borderRadius: 18,
+    backgroundColor: 'rgba(0,0,0,0.22)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.06)',
+  },
+  heroStat: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  heroStatIcon: { width: 30, height: 30, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  heroStatLabel: { fontSize: 11, color: 'rgba(255,255,255,0.6)' },
+  heroStatValue: { fontSize: 15, color: '#fff', fontFamily: fonts.headingSemibold },
+  heroDivider: { width: 1, height: 30, backgroundColor: 'rgba(255,255,255,0.1)', marginHorizontal: 10 },
+
+  quickRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 24 },
+  quickBtn: { alignItems: 'center', gap: 8, width: '23%' },
+  quickIcon: { width: 56, height: 56, borderRadius: 20, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  quickLabel: { color: textAlpha(0.8), fontSize: 12, fontFamily: fonts.bodyMedium },
+
+  sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
+  sectionTitle: { fontFamily: fonts.headingBold, fontSize: 17, color: colors.text, letterSpacing: -0.2 },
+  accountCard: {
+    width: 148, backgroundColor: colors.surface, borderRadius: 20, padding: 14, paddingTop: 16, gap: 4,
+    borderWidth: 1, borderColor: colors.hairline, overflow: 'hidden',
+  },
+  accountStripe: { position: 'absolute', top: 0, left: 0, right: 0, height: 3, opacity: 0.8 },
+  accountChipName: { fontSize: 12, color: textAlpha(0.55), marginTop: 10 },
+  accountChipBalance: { fontFamily: fonts.headingSemibold, fontSize: 16, color: colors.text },
+
+  widget: { marginBottom: 12 },
+  widgetHead: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 14 },
+  widgetPct: { fontFamily: fonts.headingBold, fontSize: 18, color: colors.accent },
+  grid2: { flexDirection: 'row', gap: 12, marginBottom: 12 },
+  gridValue: { fontFamily: fonts.headingBold, fontSize: 19, color: colors.text, letterSpacing: -0.3, marginTop: 2 },
+  miniDivider: { height: 1, backgroundColor: colors.divider, marginVertical: 10 },
+  countBadge: { minWidth: 24, height: 24, borderRadius: 12, paddingHorizontal: 7, backgroundColor: tint(colors.warning, 0.16), alignItems: 'center', justifyContent: 'center' },
+  countBadgeText: { color: colors.warning, fontSize: 12, fontFamily: fonts.headingSemibold },
+  billRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 7 },
+  billDate: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8, backgroundColor: colors.surface3 },
+  billDateText: { fontSize: 11, color: textAlpha(0.7), fontFamily: fonts.bodyMedium },
+  ringPct: { fontFamily: fonts.headingBold, fontSize: 16, color: colors.text },
+
+  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },
+  cardTitle: { fontFamily: fonts.headingSemibold, fontSize: 14.5, color: colors.text },
+  smallLabel: { fontSize: 11, letterSpacing: 0.6, textTransform: 'uppercase', color: textAlpha(0.5), fontFamily: fonts.bodyMedium },
+  mutedSmall: { fontSize: 12, color: textAlpha(0.5), fontFamily: fonts.body },
+  mutedTiny: { fontSize: 12, color: textAlpha(0.48), marginTop: 2 },
+  rowSmall: { fontSize: 13.5, color: colors.text },
+  rowSmallHeading: { fontFamily: fonts.headingSemibold, fontSize: 13.5, color: colors.text },
+  liveChip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, backgroundColor: tint(colors.accent, 0.12) },
+  liveDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.accent },
+  liveText: { fontSize: 11, color: colors.accent, fontFamily: fonts.bodyMedium },
+  trendLabel: { fontSize: 11, color: textAlpha(0.4), flex: 1, textAlign: 'center' },
+  donutCaption: { fontSize: 10, color: textAlpha(0.5), textTransform: 'uppercase', letterSpacing: 0.6 },
+  donutValue: { fontFamily: fonts.headingBold, fontSize: 17, color: colors.text, maxWidth: 80 },
+  legendName: { flex: 1, color: textAlpha(0.8), fontSize: 12.5 },
+  legendPct: { fontSize: 12, color: colors.text, fontFamily: fonts.headingSemibold },
+  ghostLink: { color: colors.accent, fontSize: 13, fontFamily: fonts.bodyMedium },
+  txList: { backgroundColor: colors.surface, borderRadius: 20, borderWidth: 1, borderColor: colors.hairline, paddingHorizontal: 14, paddingVertical: 4 },
+  txRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
+  txRowBorder: { borderTopWidth: 1, borderTopColor: colors.divider },
+  rowTitle: { fontSize: 14.5, color: colors.text, fontFamily: fonts.bodyMedium },
+  txAmount: { fontFamily: fonts.headingSemibold, fontSize: 14.5 },
 });

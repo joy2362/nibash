@@ -235,8 +235,8 @@ export function ShoppingListDetailScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
-  content: { padding: 20, paddingTop: 24, paddingBottom: 116 },
-  h1: { fontFamily: fonts.bodyMedium, fontSize: 18, color: colors.text },
+  content: { padding: 20, paddingTop: 24, paddingBottom: 130 },
+  h1: { fontFamily: fonts.headingBold, fontSize: 26, letterSpacing: -0.6, color: colors.text },
   h2: { fontFamily: fonts.bodyMedium, fontSize: 17, color: colors.text },
   headerRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 18 },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 },

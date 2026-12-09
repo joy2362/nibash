@@ -1,12 +1,15 @@
 import React from 'react';
-import { View, Text, Pressable, StyleSheet } from 'react-native';
+import { View, Text, Pressable, StyleSheet, Animated, Easing, Platform } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path, Line, Rect, Circle } from 'react-native-svg';
 import { useStore } from '../store/useStore';
-import { colors, fonts, blackAlpha, shadow } from '../theme';
+import { colors, fonts, blackAlpha, shadow, gradients, tint, textAlpha } from '../theme';
+import { haptic, PressableScale } from './motion';
 import type { DashKey } from '../store/types';
 
 function navColor(active: boolean) {
-  return active ? colors.accent : 'rgba(240,237,232,0.55)';
+  return active ? colors.accent : textAlpha(0.5);
 }
 
 function HomeIcon({ color }: { color: string }) {
@@ -45,35 +48,69 @@ function MoreIcon({ color }: { color: string }) {
   );
 }
 
+const NATIVE = Platform.OS !== 'web';
+
+function NavItem({ label, active, onPress, Icon }: { label: string; active: boolean; onPress: () => void; Icon: React.ComponentType<{ color: string }> }) {
+  const v = React.useRef(new Animated.Value(active ? 1 : 0)).current;
+  React.useEffect(() => {
+    Animated.spring(v, { toValue: active ? 1 : 0, useNativeDriver: NATIVE, speed: 16, bounciness: 10 }).start();
+  }, [active]);
+  return (
+    <Pressable onPress={() => { if (!active) haptic('select'); onPress(); }} style={styles.navBtn}>
+      <View style={styles.navIconWrap}>
+        <Animated.View style={[styles.navActiveBg, { opacity: v, transform: [{ scale: v.interpolate({ inputRange: [0, 1], outputRange: [0.5, 1] }) }] }]} />
+        <Animated.View style={{ transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [0, -1] }) }] }}>
+          <Icon color={navColor(active)} />
+        </Animated.View>
+      </View>
+      <Text style={[styles.navLabel, { color: navColor(active), fontFamily: active ? fonts.headingSemibold : fonts.body }]}>{label}</Text>
+    </Pressable>
+  );
+}
+
 export function BottomNav() {
   const { dash, goHome, goActivity, goPlans, goMore, toggleFab, fabOpen } = useStore();
+  const insets = useSafeAreaInsets();
   const isMoreGroup = dash.indexOf('more') === 0 || dash === 'more';
   const isPlansGroup = dash === 'plans' || dash === 'plansShoppingDetail';
+  const rot = React.useRef(new Animated.Value(0)).current;
+  React.useEffect(() => {
+    Animated.spring(rot, { toValue: fabOpen ? 1 : 0, useNativeDriver: NATIVE, speed: 14, bounciness: 8 }).start();
+  }, [fabOpen]);
 
   return (
-    <View style={styles.navBar}>
-      <Pressable onPress={goHome} style={styles.navBtn}>
-        <HomeIcon color={navColor(dash === 'home')} />
-        <Text style={[styles.navLabel, { color: navColor(dash === 'home') }]}>Home</Text>
-      </Pressable>
-      <Pressable onPress={goActivity} style={styles.navBtn}>
-        <ActivityIcon color={navColor(dash === 'activity')} />
-        <Text style={[styles.navLabel, { color: navColor(dash === 'activity') }]}>Activity</Text>
-      </Pressable>
-      <View style={styles.fabSlot}>
-        <Pressable onPress={toggleFab} style={[styles.fab, fabOpen && { transform: [{ rotate: '45deg' }] }]}>
-          <Text style={styles.fabPlus}>+</Text>
-        </Pressable>
+    <View style={[styles.navWrap, { bottom: Math.max(insets.bottom, 12) }]} pointerEvents="box-none">
+      <View style={styles.navBar}>
+        <NavItem label="Home" active={dash === 'home'} onPress={goHome} Icon={HomeIcon} />
+        <NavItem label="Activity" active={dash === 'activity'} onPress={goActivity} Icon={ActivityIcon} />
+        <View style={styles.fabSlot}>
+          <PressableScale onPress={toggleFab} hapticKind="medium" scaleTo={0.9} style={styles.fab}>
+            <LinearGradient colors={gradients.gold} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[StyleSheet.absoluteFill, { borderRadius: 30 }]} />
+            <Animated.View style={{ transform: [{ rotate: rot.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '135deg'] }) }] }}>
+              <Svg width={24} height={24} viewBox="0 0 24 24" fill="none">
+                <Path d="M12 5v14M5 12h14" stroke={colors.onAccent} strokeWidth={2.4} strokeLinecap="round" />
+              </Svg>
+            </Animated.View>
+          </PressableScale>
+        </View>
+        <NavItem label="Plans" active={isPlansGroup} onPress={goPlans} Icon={PlansIcon} />
+        <NavItem label="More" active={isMoreGroup} onPress={goMore} Icon={MoreIcon} />
       </View>
-      <Pressable onPress={goPlans} style={styles.navBtn}>
-        <PlansIcon color={navColor(isPlansGroup)} />
-        <Text style={[styles.navLabel, { color: navColor(isPlansGroup) }]}>Plans</Text>
-      </Pressable>
-      <Pressable onPress={goMore} style={styles.navBtn}>
-        <MoreIcon color={navColor(isMoreGroup)} />
-        <Text style={[styles.navLabel, { color: navColor(isMoreGroup) }]}>More</Text>
-      </Pressable>
     </View>
+  );
+}
+
+// ---- FAB quick-action sheet ----
+function ActionIcon({ kind, color }: { kind: string; color: string }) {
+  const p = { stroke: color, strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
+  return (
+    <Svg width={22} height={22} viewBox="0 0 24 24" fill="none">
+      {kind === 'expense' && <Path d="M12 5v14M6 13l6 6 6-6" {...p} />}
+      {kind === 'income' && <Path d="M12 19V5M6 11l6-6 6 6" {...p} />}
+      {kind === 'transfer' && <Path d="M4 8h14l-3-3M20 16H6l3 3" {...p} />}
+      {kind === 'debt' && <><Circle cx={9} cy={8} r={3.2} {...p} /><Path d="M3.5 19c.8-3 3-4.6 5.5-4.6S13.7 16 14.5 19M16 8h5M18.5 5.5v5" {...p} /></>}
+      {kind === 'shop' && <Path d="M5 7h14l-1.4 10.2a2 2 0 01-2 1.8H8.4a2 2 0 01-2-1.8L5 7zM9 7a3 3 0 016 0" {...p} />}
+    </Svg>
   );
 }
 
@@ -82,48 +119,93 @@ export function FabMenu() {
     fabOpen, closeFab, openExpenseModal, openIncomeModal, openTransferModal, openDebtModal,
     openShoppingItemModalFromFab,
   } = useStore();
-  if (!fabOpen) return null;
-  const items: [string, () => void][] = [
-    ['Add expense', openExpenseModal],
-    ['Add income', openIncomeModal],
-    ['Add debt', openDebtModal],
-    ['Transfer money', openTransferModal],
-    ['Add shopping item', openShoppingItemModalFromFab],
+  const insets = useSafeAreaInsets();
+  const [mounted, setMounted] = React.useState(fabOpen);
+  const v = React.useRef(new Animated.Value(0)).current;
+
+  React.useEffect(() => {
+    if (fabOpen) {
+      setMounted(true);
+      Animated.spring(v, { toValue: 1, useNativeDriver: NATIVE, speed: 14, bounciness: 6 }).start();
+    } else {
+      Animated.timing(v, { toValue: 0, duration: 160, easing: Easing.in(Easing.quad), useNativeDriver: NATIVE })
+        .start(() => setMounted(false));
+    }
+  }, [fabOpen]);
+
+  if (!mounted) return null;
+  const items: { label: string; kind: string; color: string; onPress: () => void }[] = [
+    { label: 'Expense', kind: 'expense', color: colors.expense, onPress: openExpenseModal },
+    { label: 'Income', kind: 'income', color: colors.income, onPress: openIncomeModal },
+    { label: 'Transfer', kind: 'transfer', color: colors.info, onPress: openTransferModal },
+    { label: 'Debt', kind: 'debt', color: colors.teal300, onPress: openDebtModal },
+    { label: 'Shopping', kind: 'shop', color: colors.accent, onPress: openShoppingItemModalFromFab },
   ];
   return (
     <>
-      <Pressable style={styles.fabBackdrop} onPress={closeFab} />
-      <View style={styles.fabMenu}>
-        {items.map(([label, onPress]) => (
-          <Pressable key={label} onPress={onPress} style={styles.fabMenuItem}>
-            <Text style={styles.fabMenuLabel}>{label}</Text>
-          </Pressable>
-        ))}
-      </View>
+      <Animated.View style={[styles.fabBackdrop, { opacity: v }]}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={closeFab} />
+      </Animated.View>
+      <Animated.View
+        pointerEvents={fabOpen ? 'auto' : 'none'}
+        style={[styles.fabMenu, {
+          bottom: Math.max(insets.bottom, 12) + 86,
+          opacity: v,
+          transform: [
+            { translateY: v.interpolate({ inputRange: [0, 1], outputRange: [40, 0] }) },
+            { scale: v.interpolate({ inputRange: [0, 1], outputRange: [0.92, 1] }) },
+          ],
+        }]}
+      >
+        <Text style={styles.fabMenuTitle}>Quick add</Text>
+        <View style={styles.fabGrid}>
+          {items.map((it, i) => (
+            <Animated.View
+              key={it.label}
+              style={{
+                width: '30%',
+                opacity: v,
+                transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [16 + i * 8, 0] }) }],
+              }}
+            >
+              <PressableScale onPress={it.onPress} scaleTo={0.92} style={styles.fabTile}>
+                <View style={[styles.fabTileIcon, { backgroundColor: tint(it.color, 0.15), borderColor: tint(it.color, 0.3) }]}>
+                  <ActionIcon kind={it.kind} color={it.color} />
+                </View>
+                <Text style={styles.fabTileLabel}>{it.label}</Text>
+              </PressableScale>
+            </Animated.View>
+          ))}
+        </View>
+      </Animated.View>
     </>
   );
 }
 
 const styles = StyleSheet.create({
+  navWrap: { position: 'absolute', left: 14, right: 14, zIndex: 7 },
   navBar: {
-    position: 'absolute', bottom: 0, left: 0, right: 0, height: 62,
-    backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.divider,
-    flexDirection: 'row', alignItems: 'center', zIndex: 4,
+    height: 68, borderRadius: 26, backgroundColor: 'rgba(22,26,25,0.97)',
+    borderWidth: 1, borderColor: colors.hairline, flexDirection: 'row', alignItems: 'center',
+    paddingHorizontal: 6, ...shadow.lg,
   },
-  navBtn: { flex: 1, height: '100%', alignItems: 'center', justifyContent: 'center', gap: 3 },
-  navLabel: { fontSize: 10, fontFamily: fonts.body },
+  navBtn: { flex: 1, height: '100%', alignItems: 'center', justifyContent: 'center', gap: 2 },
+  navIconWrap: { width: 46, height: 30, alignItems: 'center', justifyContent: 'center' },
+  navActiveBg: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, borderRadius: 15, backgroundColor: tint(colors.accent, 0.14) },
+  navLabel: { fontSize: 10.5 },
   fabSlot: { flex: 1, height: '100%', alignItems: 'center', justifyContent: 'center' },
   fab: {
-    width: 52, height: 52, borderRadius: 26, backgroundColor: colors.bg,
-    borderWidth: 1.5, borderColor: colors.accent, alignItems: 'center', justifyContent: 'center',
-    transform: [{ translateY: -14 }], ...shadow.md,
+    width: 60, height: 60, borderRadius: 30, alignItems: 'center', justifyContent: 'center',
+    marginTop: -30, borderWidth: 4, borderColor: colors.bg, ...shadow.glow,
   },
-  fabPlus: { color: colors.accent, fontSize: 24, lineHeight: 26 },
-  fabBackdrop: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: blackAlpha(0.35), zIndex: 5 },
-  fabMenu: { position: 'absolute', bottom: 78, left: 0, right: 0, zIndex: 6, alignItems: 'center', gap: 10 },
-  fabMenuItem: {
-    width: 220, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface,
-    borderWidth: 1, borderColor: colors.divider, borderRadius: 100, paddingVertical: 11, ...shadow.md,
+  fabBackdrop: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: blackAlpha(0.6), zIndex: 5 },
+  fabMenu: {
+    position: 'absolute', left: 16, right: 16, zIndex: 6, backgroundColor: colors.surface,
+    borderRadius: 28, borderWidth: 1, borderColor: colors.hairline, padding: 18, ...shadow.lg,
   },
-  fabMenuLabel: { color: colors.text, fontSize: 13, fontFamily: fonts.body },
+  fabMenuTitle: { color: textAlpha(0.5), fontSize: 11, letterSpacing: 1, textTransform: 'uppercase', fontFamily: fonts.bodyMedium, marginBottom: 14, textAlign: 'center' },
+  fabGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', rowGap: 14, columnGap: '5%' as any },
+  fabTile: { alignItems: 'center', gap: 8, paddingVertical: 6 },
+  fabTileIcon: { width: 54, height: 54, borderRadius: 18, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  fabTileLabel: { color: colors.text, fontSize: 12.5, fontFamily: fonts.bodyMedium },
 });
