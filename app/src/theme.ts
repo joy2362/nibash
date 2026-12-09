@@ -1,57 +1,59 @@
-// Nibash design tokens — dark theme (PRD Section 48b/48c).
-// v2 refresh: a deeper, slightly teal-tinted base so the brand teal reads as
-// part of the surface, layered "elevated" surfaces with hairline borders
-// instead of heavy shadows, larger radii, and gradient pairs for hero areas.
+// Nibash design tokens — dark theme.
+// v3: dark plum base + lavender accent (user-chosen, replacing the original
+// PRD §48 black/gold look). Layered surfaces with hairline borders instead of
+// heavy shadows, larger radii, and gradient pairs for hero areas. Semantic
+// income/expense colours keep their fixed meaning.
 
 export const colors = {
-  bg: '#0c0f0e',
-  surface: '#161a19',
-  surface2: '#1d2221',
-  surface3: '#252b29',
-  text: '#f2efe9',
-  divider: '#2a302e',
+  bg: '#140f1f',
+  surface: '#1c1629',
+  surface2: '#231c33',
+  surface3: '#2c2440',
+  text: '#f3effb',
+  divider: '#322a47',
   hairline: 'rgba(255,255,255,0.06)',
 
-  accent: '#e0ad4c',
-  accent100: '#4a3c22',
-  accent200: '#6b551f',
-  accent300: '#ecc477',
-  accent400: '#e0ad4c',
-  accent500: '#c9963d',
-  accent600: '#a97a30',
-  accent700: '#8a6327',
-  accent800: '#4a3c1e',
-  accent900: '#2c2513',
+  accent: '#a78bfa',
+  accent100: '#2e2650',
+  accent200: '#3f3270',
+  accent300: '#c4b5fd',
+  accent400: '#a78bfa',
+  accent500: '#8b6cf0',
+  accent600: '#7c5ce0',
+  accent700: '#5b45a8',
+  accent800: '#3a2d6b',
+  accent900: '#221a3d',
 
-  neutral500: '#7d817e',
-  neutral600: '#5d625f',
-  neutral700: '#434846',
-  neutral800: '#262b29',
+  neutral500: '#857f94',
+  neutral600: '#645e73',
+  neutral700: '#4a4459',
+  neutral800: '#2a2338',
 
   primary: '#16443c',
   primaryBright: '#1f6b5c',
   teal300: '#6fc3ad',
-  income: '#5fc27a',
-  expense: '#ef6f62',
-  warning: '#e0ad4c',
-  info: '#74a0d8',
+  pink300: '#f0abfc',
+  income: '#4ade80',
+  expense: '#f87171',
+  warning: '#fbbf24',
+  info: '#60a5fa',
 
-  onAccent: '#1a1608',
+  onAccent: '#1a1033',
   onExpense: '#1a0e0c',
 } as const;
 
 /** Gradient stops for LinearGradient hero surfaces. */
 export const gradients = {
-  hero: ['#1f5c50', '#16443c', '#0f2f2a'] as const,
-  gold: ['#f0c26a', '#d9a441', '#b8862f'] as const,
-  surface: ['#1b201f', '#141817'] as const,
-  income: ['rgba(95,194,122,0.18)', 'rgba(95,194,122,0.02)'] as const,
-  expense: ['rgba(239,111,98,0.18)', 'rgba(239,111,98,0.02)'] as const,
+  hero: ['#6d4ae0', '#4c2fa8', '#2a1b5e'] as const,
+  accent: ['#c4b5fd', '#a78bfa', '#8b6cf0'] as const,
+  surface: ['#221b33', '#1a1428'] as const,
+  income: ['rgba(74,222,128,0.18)', 'rgba(74,222,128,0.02)'] as const,
+  expense: ['rgba(248,113,113,0.18)', 'rgba(248,113,113,0.02)'] as const,
 };
 
 /** color-mix(in srgb, var(--color-text) a%, transparent) equivalent */
 export function textAlpha(a: number) {
-  return `rgba(242, 239, 233, ${a})`;
+  return `rgba(243, 239, 251, ${a})`;
 }
 
 export function blackAlpha(a: number) {
@@ -108,7 +110,7 @@ export const shadow = {
     elevation: 16,
   },
   glow: {
-    shadowColor: '#e0ad4c',
+    shadowColor: '#a78bfa',
     shadowOpacity: 0.45,
     shadowRadius: 18,
     shadowOffset: { width: 0, height: 6 },

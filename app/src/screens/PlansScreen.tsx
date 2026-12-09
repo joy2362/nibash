@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { useStore } from '../store/useStore';
-import { colors, fonts, textAlpha } from '../theme';
+import { colors, fonts, textAlpha, tint } from '../theme';
 import { monthLabel, monthInfo, monthTx, catById, fmtAbs } from '../store/helpers';
 import { todayStr } from '../store/now';
 import {
@@ -162,7 +162,7 @@ function CalendarTab() {
             onPress={() => s.setCalSelectedDate(d.ds)}
             style={[
               styles.calDay,
-              { borderColor: d.isSel ? colors.accent : colors.divider, backgroundColor: d.isToday ? 'rgba(217,164,65,0.12)' : 'transparent' },
+              { borderColor: d.isSel ? colors.accent : colors.divider, backgroundColor: d.isToday ? tint(colors.accent, 0.12) : 'transparent' },
             ]}
           >
             <Text style={styles.calDayLabel}>{d.num}</Text>

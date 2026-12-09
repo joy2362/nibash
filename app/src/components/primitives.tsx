@@ -402,7 +402,7 @@ export function AmountField({
 export function PrimaryButton({ label, onPress, disabled, style }: { label: string; onPress: () => void; disabled?: boolean; style?: ViewStyle }) {
   return (
     <PressableScale onPress={onPress} disabled={disabled} hapticKind="medium" style={[styles.btnPrimary, disabled && { opacity: 0.4 }, style]}>
-      <LinearGradient colors={gradients.gold} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
+      <LinearGradient colors={gradients.accent} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
       <Text style={styles.btnPrimaryLabel}>{label}</Text>
     </PressableScale>
   );

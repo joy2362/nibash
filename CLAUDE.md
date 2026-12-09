@@ -113,7 +113,7 @@ Read [PRD.md](PRD.md) in full before implementing any feature — it is the sour
 
 ## App structure (`app/src/`)
 
-- `theme.ts` — design tokens ported from the Expense Tracker canvas's dark theme (matches PRD Section 48b/48c colors: teal primary, gold accent, income/expense/warning semantic colors).
+- `theme.ts` — design tokens: dark plum surfaces + lavender accent (see "Design system" below — this deliberately overrides the PRD's black/gold look), plus `gradients`, `tint()`, and income/expense/warning semantic colors. `components/motion.tsx` holds the shared interaction helpers (`PressableScale`, `FadeIn`, `haptic`, `useAnimatedValue`) — use them for any new tappable/animated UI instead of a bare `Pressable`.
 - `store/` — `types.ts` (entity shapes), `seed.ts` (mock data matching Section 36's entities), `helpers.ts` (pure formatting/date/lookup functions — `fmtAbs` already implements lakh-crore grouping per Section 48g), `useStore.ts` (the single Zustand store: all app state + every action, e.g. `saveTransaction`, `deleteAccount`, `toggleShoppingItem`).
 - `components/` — shared primitives (`primitives.tsx`: Card, ListRow, ChipGroup, ProgressBar, TextField, DateField (native date picker, wraps `@react-native-community/datetimepicker`), buttons, icons), `charts.tsx` (Donut/Sparkline/BarChart via `react-native-svg`), `Shell.tsx` (bottom nav + FAB menu), `BottomSheet.tsx` (modal container).
 - `screens/` — one file per top-level screen (`HomeScreen`, `ActivityScreen`, `SearchScreen`, `PlansScreen`), plus `screens/more/index.tsx` holding all ~14 "More" sub-screens (Accounts, Categories, Debts & People, Bills, Settings, etc.) since they share the same header/list/card patterns.
@@ -149,8 +149,8 @@ Custom `.backup` archive (optionally password-encrypted): `manifest.json` + `dat
 
 ## Design system (Section 48) — do not invent ad hoc styles
 
-- Brand: Primary teal `#16443C`, Secondary gold `#D9A441`, cream `#F5EFE6`. Gold is an accent (CTAs, savings motif) — never a competing primary.
-- Semantic colors carry fixed meaning app-wide: green `#2E7D32` = income/positive/under-budget, red `#C0392B` = expense/negative/over-budget/overdue. Never rely on color alone — always pair with a `+`/`−` prefix or icon direction for colorblind accessibility.
+- **Palette (user decision, Dec 2026 — overrides PRD §48b's teal/gold/cream):** dark plum background `#140F1F` with layered surfaces (`surface`/`surface2`/`surface3`), lavender accent `#A78BFA` (CTAs, FAB, active tab, highlights), violet gradient for the Home balance hero. Don't reintroduce the black/gold look from the PRD or the original canvas. All colors come from `theme.ts` tokens — never hardcode hex values in screens.
+- Semantic colors carry fixed meaning app-wide: green (`colors.income`) = income/positive/under-budget, red (`colors.expense`) = expense/negative/over-budget/overdue, amber (`colors.warning`) = bills/attention. Never rely on color alone — always pair with a `+`/`−` prefix or icon direction for colorblind accessibility.
 - Dark mode is required, not optional; brand colors stay fixed across modes, only background/text/border surfaces flip.
 - Typography: Inter (or system default) + **Noto Sans Bengali is required**, not optional — mixed Bangla/English strings (e.g. a name plus a Bangla note) are a normal input and must render without baseline/glyph issues.
 - Emoji are acceptable only for category icons; everywhere else (nav, system UI, buttons) uses an outline icon set, 1.5–2px stroke.

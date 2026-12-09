@@ -85,7 +85,7 @@ export function BottomNav() {
         <NavItem label="Activity" active={dash === 'activity'} onPress={goActivity} Icon={ActivityIcon} />
         <View style={styles.fabSlot}>
           <PressableScale onPress={toggleFab} hapticKind="medium" scaleTo={0.9} style={styles.fab}>
-            <LinearGradient colors={gradients.gold} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[StyleSheet.absoluteFill, { borderRadius: 30 }]} />
+            <LinearGradient colors={gradients.accent} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[StyleSheet.absoluteFill, { borderRadius: 30 }]} />
             <Animated.View style={{ transform: [{ rotate: rot.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '135deg'] }) }] }}>
               <Svg width={24} height={24} viewBox="0 0 24 24" fill="none">
                 <Path d="M12 5v14M5 12h14" stroke={colors.onAccent} strokeWidth={2.4} strokeLinecap="round" />
@@ -185,7 +185,7 @@ export function FabMenu() {
 const styles = StyleSheet.create({
   navWrap: { position: 'absolute', left: 14, right: 14, zIndex: 7 },
   navBar: {
-    height: 68, borderRadius: 26, backgroundColor: 'rgba(22,26,25,0.97)',
+    height: 68, borderRadius: 26, backgroundColor: 'rgba(28,22,41,0.97)',
     borderWidth: 1, borderColor: colors.hairline, flexDirection: 'row', alignItems: 'center',
     paddingHorizontal: 6, ...shadow.lg,
   },

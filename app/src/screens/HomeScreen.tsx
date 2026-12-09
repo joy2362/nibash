@@ -102,7 +102,7 @@ export function HomeScreen() {
               <SearchIcon size={18} />
             </PressableScale>
             <PressableScale onPress={() => s.setDash('moreProfiles')} scaleTo={0.9}>
-              <LinearGradient colors={gradients.gold} style={styles.avatar}>
+              <LinearGradient colors={gradients.accent} style={styles.avatar}>
                 <Text style={styles.avatarText}>{meName.charAt(0).toUpperCase()}</Text>
               </LinearGradient>
             </PressableScale>
@@ -387,7 +387,7 @@ export function HomeScreen() {
   );
 }
 
-const ACCOUNT_HUES = [colors.teal300, colors.accent, colors.info, '#c792ea', colors.income, colors.expense];
+const ACCOUNT_HUES = [colors.teal300, colors.accent, colors.info, colors.pink300, colors.income, colors.expense];
 
 function GlyphPath({ d, color }: { d: string; color: string }) {
   return (
@@ -435,11 +435,11 @@ const styles = StyleSheet.create({
   todayPillLabel: { color: colors.accent, fontSize: 12, fontFamily: fonts.headingSemibold },
 
   hero: { borderRadius: 28, padding: 22, marginBottom: 20, overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)' },
-  heroOrb: { position: 'absolute', width: 220, height: 220, borderRadius: 110, right: -70, top: -90, backgroundColor: 'rgba(224,173,76,0.14)' },
-  heroOrb2: { position: 'absolute', width: 140, height: 140, borderRadius: 70, left: -50, bottom: -60, backgroundColor: 'rgba(111,195,173,0.12)' },
+  heroOrb: { position: 'absolute', width: 220, height: 220, borderRadius: 110, right: -70, top: -90, backgroundColor: 'rgba(240,171,252,0.16)' },
+  heroOrb2: { position: 'absolute', width: 140, height: 140, borderRadius: 70, left: -50, bottom: -60, backgroundColor: 'rgba(196,181,253,0.14)' },
   heroLabel: { fontSize: 12, letterSpacing: 0.8, textTransform: 'uppercase', color: 'rgba(255,255,255,0.65)', fontFamily: fonts.bodyMedium, marginBottom: 6 },
   balanceValue: { fontFamily: fonts.headingBold, fontSize: 38, color: '#fff', letterSpacing: -1 },
-  balanceCurrency: { fontFamily: fonts.headingSemibold, fontSize: 26, color: colors.accent300 },
+  balanceCurrency: { fontFamily: fonts.headingSemibold, fontSize: 26, color: 'rgba(255,255,255,0.75)' },
   deltaChip: { alignSelf: 'flex-start', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5, marginTop: 10 },
   deltaText: { fontSize: 12, fontFamily: fonts.headingSemibold },
   heroStats: {
