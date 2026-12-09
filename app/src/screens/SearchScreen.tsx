@@ -68,7 +68,16 @@ export function SearchScreen() {
           ))}
         </View>
       ))}
-      {!q && <EmptyState text="Type to search everything." />}
+      {!q && (
+        <EmptyState
+          iconName="search"
+          title="Search everything"
+          text="Find transactions, people, bills, accounts, lists, subscriptions, goals, notes and #tags."
+        />
+      )}
+      {!!q && groups.length === 0 && (
+        <EmptyState iconName="search" title="No results" text={`Nothing matches “${s.searchQuery.trim()}”. Check the spelling or try a shorter word.`} />
+      )}
     </ScrollView>
   );
 }

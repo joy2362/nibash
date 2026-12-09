@@ -1,6 +1,5 @@
 import React from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
-import Svg, { Path } from 'react-native-svg';
 import { useStore } from '../store/useStore';
 import { colors, fonts, textAlpha, tint } from '../theme';
 import { monthLabel, monthInfo, monthTx, catById, fmtAbs } from '../store/helpers';
@@ -63,11 +62,7 @@ function ListsTab() {
         <EmptyState
           title="No shopping lists yet"
           text="Plan your bazar runs and groceries. Tick items off as you shop, and set a list to repeat weekly or monthly."
-          icon={(
-            <Svg width={30} height={30} viewBox="0 0 24 24" fill="none">
-              <Path d="M5 7h14l-1.4 10.2a2 2 0 01-2 1.8H8.4a2 2 0 01-2-1.8L5 7zM9 7a3 3 0 016 0" stroke={colors.accent} strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" />
-            </Svg>
-          )}
+          iconName="bag"
         >
           <PrimaryButton label="Create a list" onPress={s.addShoppingList} />
           <SecondaryButton label="Start from a template" onPress={s.openTemplatePicker} />
@@ -109,7 +104,15 @@ function BudgetsTab() {
             {b.warn && <Text style={[styles.warnText, { marginTop: 6 }]}>Used {b.pct}% of this budget.</Text>}
           </Card>
         ))}
-        {budgetsView.length === 0 && <EmptyState text="No budgets yet." />}
+        {budgetsView.length === 0 && (
+          <EmptyState
+            iconName="budget"
+            title="No budgets yet"
+            text="Set a monthly limit for a category like Food or Transport, and Nibash will warn you before you overspend."
+          >
+            <PrimaryButton label="Create a budget" onPress={s.openAddBudget} />
+          </EmptyState>
+        )}
       </View>
     </>
   );
@@ -142,6 +145,15 @@ function GoalsTab() {
           );
         })}
       </View>
+      {s.goals.length === 0 && (
+        <EmptyState
+          iconName="goal"
+          title="No savings goals yet"
+          text="Saving for Eid, a new phone or an emergency fund? Create a goal and add money to it as you go."
+        >
+          <PrimaryButton label="Create a goal" onPress={s.openAddGoal} />
+        </EmptyState>
+      )}
     </>
   );
 }
@@ -196,6 +208,9 @@ function CalendarTab() {
           <Text style={styles.smallBody}>Expenses</Text>
           <Text style={styles.smallBody}>−{s.currency}{fmtAbs(selExpense)}</Text>
         </View>
+        {selTx.length === 0 && (
+          <EmptyState compact iconName="calendar" text="Nothing recorded on this day. Days with a dot have transactions." />
+        )}
       </Card>
     </>
   );
@@ -241,7 +256,18 @@ export function ShoppingListDetailScreen() {
           </Pressable>
         ))}
       </View>
-      <DashedButton label="+ Add item" onPress={s.openShoppingItemModal} style={{ marginBottom: 10 }} />
+      {list.items.length === 0 ? (
+        <EmptyState
+          compact
+          iconName="checklist"
+          title="This list is empty"
+          text="Add what you need to buy, with an estimated price, and tick items off at the shop."
+        >
+          <PrimaryButton label="Add first item" onPress={s.openShoppingItemModal} />
+        </EmptyState>
+      ) : (
+        <DashedButton label="+ Add item" onPress={s.openShoppingItemModal} style={{ marginBottom: 10 }} />
+      )}
       <Pressable onPress={s.saveAsTemplate} style={{ alignItems: 'center', paddingVertical: 6 }}>
         <Text style={styles.mutedSmall}>Save as template</Text>
       </Pressable>

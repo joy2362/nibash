@@ -136,21 +136,56 @@ export function ListRow({
   );
 }
 
+const EMPTY_ICON_PATHS = {
+  bag: 'M5 7h14l-1.4 10.2a2 2 0 01-2 1.8H8.4a2 2 0 01-2-1.8L5 7zM9 7a3 3 0 016 0',
+  budget: 'M12 3v9l6.4 3.7M21 12a9 9 0 11-9-9',
+  goal: 'M12 21a9 9 0 100-18 9 9 0 000 18zM12 16a4 4 0 100-8 4 4 0 000 8zM12 12h.01',
+  wallet: 'M3 7a2 2 0 012-2h13v4M3 7v10a2 2 0 002 2h15V9H5a2 2 0 01-2-2zM16 14h.01',
+  tag: 'M3 12V4h8l10 10-8 8L3 12zM7.5 7.5h.01',
+  people: 'M9 11a4 4 0 100-8 4 4 0 000 8zM2 21c0-3.9 3.1-6 7-6s7 2.1 7 6M17 11a3 3 0 000-6M22 21c0-2.8-1.6-4.6-4-5.4',
+  debt: 'M17 7l4 4-4 4M21 11H9M7 17l-4-4 4-4M3 13h12',
+  receipt: 'M6 3h12v18l-3-2-3 2-3-2-3 2V3zM9 8h6M9 12h6',
+  repeat: 'M4 12a8 8 0 0114-5.3M20 12a8 8 0 01-14 5.3M18 3v4h-4M6 21v-4h4',
+  note: 'M6 3h9l4 4v14H6V3zM14 3v5h5M9 13h7M9 17h5',
+  search: 'M10.5 17a6.5 6.5 0 100-13 6.5 6.5 0 000 13zM15.2 15.2L20 20',
+  activity: 'M4 7h16M4 12h16M4 17h10',
+  chart: 'M5 19V11M12 19V5M19 19v-6',
+  calendar: 'M7 3v3M17 3v3M4 9h16M5 5h14a1 1 0 011 1v13a1 1 0 01-1 1H5a1 1 0 01-1-1V6a1 1 0 011-1z',
+  cash: 'M3 7h18v10H3zM12 14.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5z',
+  checklist: 'M9 11l3 3 8-8M20 12v7a1 1 0 01-1 1H5a1 1 0 01-1-1V5a1 1 0 011-1h11',
+} as const;
+export type EmptyIconName = keyof typeof EMPTY_ICON_PATHS;
+
+/** Lavender outline glyph for empty states — one shared set so every empty
+ * screen speaks the same visual language. */
+export function EmptyIcon({ name, size = 30 }: { name: EmptyIconName; size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path d={EMPTY_ICON_PATHS[name]} stroke={colors.accent} strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" />
+    </Svg>
+  );
+}
+
 /** Empty-list placeholder. Plain `text` keeps the compact form; pass `title`,
  * an `icon`, and `children` (action buttons) for a fuller first-use state. */
 export function EmptyState({
-  text, title, icon, children,
-}: { text: string; title?: string; icon?: React.ReactNode; children?: React.ReactNode }) {
+  text, title, icon, iconName, children, compact,
+}: {
+  text: string; title?: string; icon?: React.ReactNode; iconName?: EmptyIconName; children?: React.ReactNode;
+  /** Smaller variant for an empty sub-section inside a populated screen. */
+  compact?: boolean;
+}) {
+  if (iconName && !icon) icon = <EmptyIcon name={iconName} size={compact ? 22 : 30} />;
   return (
-    <View style={styles.emptyWrap}>
-      <View style={[styles.emptyIcon, title ? styles.emptyIconLarge : null]}>
+    <View style={[styles.emptyWrap, compact ? { paddingVertical: 20 } : null]}>
+      <View style={[styles.emptyIcon, title && !compact ? styles.emptyIconLarge : null, icon && compact ? styles.emptyIconCompact : null]}>
         {icon ?? (
           <Svg width={22} height={22} viewBox="0 0 24 24" fill="none">
             <Path d="M4 7h16M4 12h10M4 17h6" stroke={textAlpha(0.4)} strokeWidth={1.7} strokeLinecap="round" />
           </Svg>
         )}
       </View>
-      {title ? <Text style={styles.emptyTitle}>{title}</Text> : null}
+      {title ? <Text style={[styles.emptyTitle, compact ? { fontSize: 15 } : null]}>{title}</Text> : null}
       <Text style={[styles.emptyState, title ? styles.emptyBody : null]}>{text}</Text>
       {children ? <View style={styles.emptyActions}>{children}</View> : null}
     </View>
@@ -469,6 +504,7 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderColor: colors.hairline, alignItems: 'center', justifyContent: 'center',
   },
   emptyState: { textAlign: 'center', color: textAlpha(0.45), fontSize: 13 },
+  emptyIconCompact: { backgroundColor: tint(colors.accent, 0.1), borderColor: tint(colors.accent, 0.25) },
   emptyIconLarge: {
     width: 72, height: 72, borderRadius: 24, backgroundColor: tint(colors.accent, 0.12), borderColor: tint(colors.accent, 0.3),
   },

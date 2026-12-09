@@ -83,6 +83,15 @@ export function AccountsScreen() {
           );
         })}
       </View>
+      {s.accounts.length === 0 && (
+        <EmptyState
+          iconName="wallet"
+          title="No accounts yet"
+          text="Add where your money lives — cash, a bank account, bKash or Nagad. You'll need at least one to record transactions."
+        >
+          <PrimaryButton label="Add an account" onPress={s.openAddAccount} />
+        </EmptyState>
+      )}
     </Screen>
   );
 }
@@ -116,7 +125,11 @@ export function AccountDetailScreen() {
           </View>
         );
       })}
-      {tx.length === 0 && <EmptyState text="No transactions yet on this account." />}
+      {tx.length === 0 && (
+        <EmptyState compact iconName="activity" title="No transactions yet" text="Income, expenses and transfers on this account will show up here.">
+          <SecondaryButton label="Add an expense" onPress={s.openExpenseModal} />
+        </EmptyState>
+      )}
     </Screen>
   );
 }
@@ -135,7 +148,19 @@ export function CategoriesScreen() {
           <ListRow key={cat.id} dot={cat.color} title={cat.name} onPress={() => s.editCategory(cat.id)} right={<View />} />
         ))}
       </View>
-      <DashedButton label="+ Add category" onPress={s.openAddCategory} />
+      {cats.length === 0 ? (
+        <EmptyState
+          iconName="tag"
+          title={s.catTab === 'income' ? 'No income categories' : 'No expense categories'}
+          text={s.catTab === 'income'
+            ? 'Group your earnings — salary, business, gifts — to see where money comes from.'
+            : 'Group your spending — food, rent, transport — to track budgets and see where money goes.'}
+        >
+          <PrimaryButton label="Add a category" onPress={s.openAddCategory} />
+        </EmptyState>
+      ) : (
+        <DashedButton label="+ Add category" onPress={s.openAddCategory} />
+      )}
     </Screen>
   );
 }
@@ -156,6 +181,9 @@ export function ProfilesScreen() {
           </Card>
         ))}
       </View>
+      {s.profiles.length <= 1 && (
+        <EmptyState compact iconName="people" text="Add family members to see who spent what. It's just a label — still one device, one private database." />
+      )}
       <DashedButton label="+ Add profile" onPress={s.openAddProfile} />
     </Screen>
   );
@@ -199,6 +227,15 @@ export function DebtsAndPeopleScreen() {
               );
             })}
           </View>
+          {s.debts.length === 0 && (
+            <EmptyState
+              iconName="debt"
+              title="No debts tracked"
+              text="Lent money to a friend or borrowed from family? Track it here so nobody forgets who owes what."
+            >
+              <PrimaryButton label="Add a debt" onPress={s.openDebtModal} />
+            </EmptyState>
+          )}
         </>
       ) : (
         <>
@@ -216,7 +253,17 @@ export function DebtsAndPeopleScreen() {
               );
             })}
           </View>
-          <DashedButton label="+ Add person" onPress={s.openAddPerson} />
+          {s.people.length === 0 ? (
+            <EmptyState
+              iconName="people"
+              title="No people yet"
+              text="Add the people you lend to or borrow from. You can also import them from your contacts."
+            >
+              <PrimaryButton label="Add a person" onPress={s.openAddPerson} />
+            </EmptyState>
+          ) : (
+            <DashedButton label="+ Add person" onPress={s.openAddPerson} />
+          )}
         </>
       )}
     </Screen>
@@ -251,6 +298,11 @@ export function PersonDetailScreen() {
           </Card>
         ))}
       </View>
+      {debts.length === 0 && (
+        <EmptyState compact iconName="debt" text={`No debts with ${p.name}. You're all square.`}>
+          <SecondaryButton label="Add a debt" onPress={s.openDebtModal} />
+        </EmptyState>
+      )}
     </Screen>
   );
 }
@@ -278,7 +330,7 @@ export function DebtDetailScreen() {
             <Text style={{ fontFamily: fonts.bodyMedium, color: colors.text }}>{s.currency}{fmtAbs(p.amount)}</Text>
           </View>
         ))}
-        {debt.payments.length === 0 && <EmptyState text="No payments yet." />}
+        {debt.payments.length === 0 && <EmptyState compact iconName="cash" text="No payments yet. Record each part-payment to see what's left." />}
       </View>
       {remaining <= 0 ? (
         <Text style={{ textAlign: 'center', color: colors.accent300, fontSize: 13 }}>Settled in full.</Text>
@@ -309,6 +361,15 @@ export function BillsScreen() {
           );
         })}
       </View>
+      {s.bills.length === 0 && (
+        <EmptyState
+          iconName="receipt"
+          title="No bills yet"
+          text="Add electricity, gas, internet or rent with a due date, and get a reminder before each one is due."
+        >
+          <PrimaryButton label="Add a bill" onPress={s.openAddBill} />
+        </EmptyState>
+      )}
     </Screen>
   );
 }
@@ -334,6 +395,15 @@ export function SubscriptionsScreen() {
           </Card>
         ))}
       </View>
+      {s.subscriptions.length === 0 && (
+        <EmptyState
+          iconName="repeat"
+          title="No subscriptions yet"
+          text="Track Netflix, mobile packages, gym and other repeat charges to see what they really cost per year."
+        >
+          <PrimaryButton label="Add a subscription" onPress={s.openAddSubscription} />
+        </EmptyState>
+      )}
     </Screen>
   );
 }
@@ -383,7 +453,15 @@ export function RecurringScreen() {
             </Card>
           );
         })}
-        {s.recurringTransactions.length === 0 && <EmptyState text="No recurring transactions yet." />}
+        {s.recurringTransactions.length === 0 && (
+          <EmptyState
+            iconName="repeat"
+            title="No recurring transactions"
+            text="Set up salary, rent or allowances once — Nibash will remind you when each is due so you can add it in one tap."
+          >
+            <PrimaryButton label="Add recurring" onPress={s.openAddRecurring} />
+          </EmptyState>
+        )}
       </View>
     </Screen>
   );
@@ -445,6 +523,7 @@ export function ReportsScreen() {
             <Text style={styles.mutedSmall}>{row.pct}%</Text>
           </View>
         ))}
+        {pieLegend.length === 0 && <EmptyState compact iconName="chart" text="No expenses in this period yet." />}
       </Card>
       <Text style={[styles.cardTitle, { marginBottom: 10 }]}>Monthly trend</Text>
       <Card>
@@ -472,6 +551,9 @@ export function NotesScreen() {
           </Card>
         ))}
       </View>
+      {s.notesList.length === 0 && (
+        <EmptyState compact iconName="note" title="No notes yet" text="Jot down reminders, prices or plans above — they stay private on this device." />
+      )}
     </Screen>
   );
 }

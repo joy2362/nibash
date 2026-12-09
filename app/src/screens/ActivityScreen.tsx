@@ -3,7 +3,7 @@ import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { useStore } from '../store/useStore';
 import { colors, fonts, textAlpha } from '../theme';
 import { catById, dayFmt, fmtAbs, txSign } from '../store/helpers';
-import { SegmentedTabs, TextField, resolveColor, EmptyState, IconTile } from '../components/primitives';
+import { SegmentedTabs, TextField, resolveColor, EmptyState, IconTile, PrimaryButton, SecondaryButton } from '../components/primitives';
 import { FadeIn } from '../components/motion';
 import type { Transaction } from '../store/types';
 
@@ -83,7 +83,24 @@ export function ActivityScreen() {
           </View>
         </FadeIn>
       ))}
-      {groups.length === 0 && <EmptyState text="No transactions match." />}
+      {groups.length === 0 && s.transactions.length === 0 && (
+        <EmptyState
+          iconName="activity"
+          title="No transactions yet"
+          text="Every expense, income and transfer you record will appear here, grouped by day."
+        >
+          <PrimaryButton label="Add an expense" onPress={s.openExpenseModal} />
+          <SecondaryButton label="Add income" onPress={s.openIncomeModal} />
+        </EmptyState>
+      )}
+      {groups.length === 0 && s.transactions.length > 0 && (
+        <EmptyState iconName="search" title="No matches" text="Nothing fits this filter or search. Try a different word or clear the filters.">
+          <SecondaryButton
+            label="Clear filters"
+            onPress={() => { s.setTxFilter('all'); s.setTxSearch(''); s.setTagFilter(null); }}
+          />
+        </EmptyState>
+      )}
     </ScrollView>
   );
 }
