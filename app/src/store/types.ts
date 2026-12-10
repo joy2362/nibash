@@ -149,6 +149,9 @@ export interface ShoppingItem {
   price: number;
   checked: boolean;
   actualPrice?: number;
+  /** The expense recorded when this item was ticked off, if any — unticking
+   * removes it so ticking again can't double-record. */
+  txId?: string;
 }
 
 export interface ShoppingList {
@@ -211,7 +214,7 @@ export type ModalKind =
   | 'account' | 'category' | 'profile' | 'person' | 'budget' | 'goal'
   | 'goalContribute' | 'goalWithdraw' | 'goalDelete' | 'bill' | 'billPay' | 'subscription'
   | 'recurring' | 'recoveryKey' | 'monthPicker' | 'confirmDelete'
-  | 'newShoppingList' | 'templatePicker' | 'shoppingCheck' | 'txDetail' | 'adjustBalance' | null;
+  | 'newShoppingList' | 'templatePicker' | 'shoppingCheck' | 'txDetail' | 'adjustBalance' | 'editShoppingList' | null;
 
 export type DashKey =
   | 'home' | 'activity' | 'search' | 'plans' | 'plansShoppingDetail'
@@ -304,10 +307,12 @@ export interface AppState extends FormState {
   modalMode: 'add' | 'edit';
   editId: string | null;
 
-  pinRecoveryStep: null | 'setup' | 'options' | 'key' | 'newpin' | 'showKey';
+  pinRecoveryStep: null | 'setup' | 'options' | 'key' | 'newpin' | 'showKey' | 'disable';
   recoveryOption: 'biometric' | 'key';
   recoveryKeyInput: string;
   newPinEntry: string;
+  /** First entry of a new PIN, waiting for the confirming second entry. */
+  newPinFirst: string;
   pinError: string;
   biometricAvailable: boolean;
   newRecoveryKeyText: string;
@@ -354,6 +359,9 @@ export interface AppState extends FormState {
   /** The most recently deleted transaction, offered back via the Undo
    * snackbar for a few seconds. Not persisted. */
   undoTx: Transaction | null;
+  /** Rows deleted together with `undoTx` (e.g. a goal write-off's release
+   * entry) — restored with it on Undo. */
+  undoExtra: Transaction[];
   /** Wrong-PIN lockout end (ms epoch); 0 = not locked. Mirrors SecureStore. */
   pinLockedUntil: number;
 

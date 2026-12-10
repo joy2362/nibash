@@ -25,7 +25,14 @@ Originally built as a UI-complete prototype ported screen-for-screen from a Clau
   - Budget "this month only" overrides are keyed by real month: `budgetOverrideKey(id, offset)` → `id:YYYY-MM` (old offset keys migrated once in `persist.ts`); read budget limits via `budgetAmountFor(state, b, offset)`.
   - New entries default to today (`defaultTxDate`), not the month being viewed. Use `newTxId()` for transaction ids.
   - App Lock relocks after 30s in the background (`App.tsx`, `lockApp`), and wrong PINs back off (5 → 30s, 8 → 5min, 10+ → 15min; counter in SecureStore, `pin.ts`). Recurrence sync also re-runs on every resume.
-- Repository is not yet a git repo; initialize it when the user asks.
+- **Third audit pass (20 fixes, Dec 2026)** — conventions it introduced:
+  - `store/migrations.ts` holds the pure migrations (`backfillOpeningBalances`, `migrateBudgetOverrideKeys`) shared by `persist.ts` and backup restore — restoring a pre-ledger backup backfills opening balances and re-keys overrides relative to the backup's `exportedAt`.
+  - `ShoppingItem.txId` links a ticked item to its expense; unticking deletes that expense. Lists/items are editable and deletable (`editShoppingList`, `editShoppingItem`, `deleteShoppingItem`, `deleteShoppingList`).
+  - Goal write-off rows (`_rel` + `_exp` ids) are deleted together; `deleteTransaction` stashes the partner in `undoExtra` so Undo restores both. Debt payments can be removed (`deleteDebtPayment`, also deletes the linked ledger row).
+  - PIN setup/change asks twice (`newPinFirst`); turning App Lock off requires the PIN (`pinRecoveryStep: 'disable'`); regenerating the Recovery Key needs a confirm step.
+  - Recurring transactions get a 9am reminder on their due day (`recurring:<id>`); notification bodies use `dayFmt`, never raw ISO.
+  - Reports' "This year" is the calendar year (Jan → viewed month), not a rolling 12 months. Transfers, debts, debt payments and goal moves all have a Date field.
+- The repo is on GitHub (`joy2362/nibash`, branch `main`).
 
 No `.dc.html` design-canvas files should be treated as ongoing source of truth once a feature has been implemented from them — [app/src/](app/src/) and this file are what future sessions should read first.
 

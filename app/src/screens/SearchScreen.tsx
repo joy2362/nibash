@@ -14,7 +14,7 @@ export function SearchScreen() {
       .map((t) => ({
         title: t.title,
         sub: dayFmt(t.date),
-        onOpen: () => (t.type === 'income' || t.type === 'expense') && s.openTxModal(t.type, t.id),
+        onOpen: () => s.openTxDetail(t.id),
       }));
     if (txMatches.length) groups.push({ label: 'Transactions', items: txMatches });
     const peopleMatches = s.people.filter((p) => !p.archived && p.name.toLowerCase().includes(q))
@@ -25,7 +25,7 @@ export function SearchScreen() {
     if (billMatches.length) groups.push({ label: 'Bills', items: billMatches });
     const balances = accountBalances(s);
     const accountMatches = activeAccounts(s).filter((a) => a.name.toLowerCase().includes(q))
-      .map((a) => ({ title: a.name, sub: s.currency + fmtAbs(balances[a.id] ?? 0), onOpen: () => { s.openAccountDetail(a.id); s.setSearchQuery(''); } }));
+      .map((a) => ({ title: a.name, sub: s.hideBalances ? s.currency + '••••' : s.currency + fmtAbs(balances[a.id] ?? 0), onOpen: () => { s.openAccountDetail(a.id); s.setSearchQuery(''); } }));
     if (accountMatches.length) groups.push({ label: 'Accounts', items: accountMatches });
     const listMatches = s.shoppingLists.filter((l) => l.name.toLowerCase().includes(q))
       .map((l) => ({ title: l.name, sub: `${l.items.length} item(s)`, onOpen: () => { s.openShoppingDetail(l.id); s.setSearchQuery(''); } }));

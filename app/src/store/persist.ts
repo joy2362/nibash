@@ -5,8 +5,7 @@ import {
   shoppingTemplatesRepo, notesRepo, transactionsRepo, settingsRepo, readLegacyAccountBalances,
 } from '../db/repo';
 import { seedProfiles, seedWidgets } from './seed';
-import { txSign, budgetOverrideKey } from './helpers';
-import { todayStr, fromDateStr, toDateStr } from './now';
+import { backfillOpeningBalances, migrateBudgetOverrideKeys } from './migrations';
 import type { AppState, Account, Transaction } from './types';
 
 type PersistedSlice = keyof Pick<AppState,
@@ -18,62 +17,14 @@ type PersistedSlice = keyof Pick<AppState,
 const SETTINGS_KEYS = ['currency', 'pinLockOn', 'biometricOn', 'notifOn', 'weeklyEmailOn', 'lastWeeklySummaryAt', 'autoBackupOption', 'lastExportAt', 'lastAutoBackupAt', 'ledgerBalancesMigrated', 'welcomeTourSeen', 'hideBalances', 'widgets', 'budgetAlertsSent'] as const;
 
 /** One-time backfill for an install that predates ledger-derived balances
- * (PLAN.md's "Part D"): for each account, reads its old raw `balance`
- * column (see `readLegacyAccountBalances`) and — if that value isn't
- * already fully accounted for by transactions already in the ledger —
- * inserts one `opening_balance` transaction sized so the newly-derived
- * total exactly matches what the user already saw before this migration
- * ran. Runs once, gated by the `ledgerBalancesMigrated` setting. */
+ * (PLAN.md's "Part D") — reads the old raw `balance` column and adds the
+ * matching `opening_balance` rows. Gated by `ledgerBalancesMigrated`. */
 async function migrateLedgerBalances(accounts: Account[], transactions: Transaction[]): Promise<Transaction[]> {
-  const legacyBalances = await readLegacyAccountBalances();
-  const additions: Transaction[] = [];
-  const date = earliestDateMinusOne(transactions);
-  for (const a of accounts) {
-    const oldBalance = legacyBalances[a.id] ?? 0;
-    const alreadyInLedger = transactions
-      .filter((t) => t.accountId === a.id)
-      .reduce((sum, t) => sum + txSign(t) * t.amount, 0);
-    const openingAmount = oldBalance - alreadyInLedger;
-    if (openingAmount !== 0) {
-      additions.push({
-        id: 'tx' + Date.now() + Math.random().toString(36).slice(2, 6),
-        title: 'Opening balance', catId: '', accountId: a.id, type: 'opening_balance',
-        amount: openingAmount, date, tags: [], profileId: 'me',
-      });
-    }
-  }
-  return additions.length ? transactions.concat(additions) : transactions;
-}
-
-/** The day before the earliest existing transaction (or today, if there are
- * none) — so a backfilled `opening_balance` always sorts before every real
- * transaction instead of landing on an arbitrary "today". */
-function earliestDateMinusOne(transactions: Transaction[]): string {
-  if (!transactions.length) return todayStr();
-  const earliest = transactions.reduce((min, t) => (t.date < min ? t.date : min), transactions[0].date);
-  const d = fromDateStr(earliest);
-  d.setDate(d.getDate() - 1);
-  return toDateStr(d);
+  return backfillOpeningBalances(accounts, transactions, await readLegacyAccountBalances());
 }
 
 let hydrated = false;
 let unsubscribe: (() => void) | null = null;
-
-/** Older builds keyed "this month only" budget overrides by a month offset
- * relative to *today* (`budgetId:-1`), which silently pointed at a different
- * month every month. Re-key them to the calendar month they currently mean
- * (`budgetId:YYYY-MM`). Returns the same object when there's nothing to do. */
-function migrateBudgetOverrideKeys(ov: Record<string, number>): Record<string, number> {
-  const keys = Object.keys(ov);
-  if (!keys.some((k) => /:-?\d+$/.test(k) && !/:\d{4}-\d{2}$/.test(k))) return ov;
-  const out: Record<string, number> = {};
-  for (const k of keys) {
-    const m = k.match(/^(.*):(-?\d+)$/);
-    if (m && !/:\d{4}-\d{2}$/.test(k)) out[budgetOverrideKey(m[1], parseInt(m[2], 10))] = ov[k];
-    else out[k] = ov[k];
-  }
-  return out;
-}
 
 /** Loads persisted data into the store on boot, seeding the database with the
  * sample dataset on a genuinely first run so the out-of-box experience is

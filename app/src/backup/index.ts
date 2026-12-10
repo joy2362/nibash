@@ -15,6 +15,7 @@ import {
   shoppingTemplatesRepo, notesRepo, transactionsRepo, settingsRepo,
 } from '../db/repo';
 import { readReceiptBase64, writeReceiptBase64, pruneReceipts } from './attachments';
+import { backfillOpeningBalances, migrateBudgetOverrideKeys } from '../store/migrations';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // PRD §30 / §42. The `.backup` archive is a single self-contained JSON file
@@ -229,7 +230,7 @@ export async function exportPdf(): Promise<void> {
       <div class="sub">Report generated ${new Date().toLocaleDateString()}</div>
       <div class="row"><span>Income</span><span class="big">${s.currency}${fmtAbs(totals.income)}</span></div>
       <div class="row"><span>Expense</span><span class="big">${s.currency}${fmtAbs(totals.expense)}</span></div>
-      <div class="row"><span>Saved</span><span class="big">${s.currency}${fmtAbs(totals.income - totals.expense)}</span></div>
+      <div class="row"><span>${totals.income - totals.expense >= 0 ? 'Saved' : 'Overspent'}</span><span class="big">${totals.income - totals.expense < 0 ? '−' : ''}${s.currency}${fmtAbs(totals.income - totals.expense)}</span></div>
       <h3 style="margin-top:28px">Expense by category</h3>
       <table>${legend || '<tr><td>No expenses this month.</td></tr>'}</table>
     </body></html>`;
@@ -273,7 +274,20 @@ export async function restoreBackup(raw: string, password?: string): Promise<voi
 
   if (payload?.app !== 'nibash' || !payload.tables) throw new Error('That backup is missing data.');
 
-  const t = payload.tables;
+  const t = { ...payload.tables };
+  // A backup made before account balances were derived from the ledger
+  // stores each balance as a raw number — turn those into opening_balance
+  // rows, the same migration an old install gets on boot.
+  const legacy: Record<string, number> = {};
+  for (const a of t.accounts ?? []) if (typeof a.balance === 'number') legacy[a.id] = a.balance;
+  if (Object.keys(legacy).length) {
+    t.accounts = (t.accounts ?? []).map(({ balance, ...rest }: any) => rest);
+    t.transactions = backfillOpeningBalances(t.accounts, t.transactions ?? [], legacy);
+  }
+  // Old "this month only" budget override keys are relative to when the
+  // backup was made, not to today.
+  const exportedAt = new Date(payload.exportedAt);
+  payload.budgetOverrides = migrateBudgetOverrideKeys(payload.budgetOverrides ?? {}, Number.isNaN(exportedAt.getTime()) ? new Date() : exportedAt);
   // Write every table, then the misc stores. `replaceAll` = delete-all + insert.
   await Promise.all([
     accountsRepo.replaceAll(t.accounts ?? []),

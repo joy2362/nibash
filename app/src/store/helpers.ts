@@ -254,7 +254,8 @@ export function rangeTotals(state: AppState, range: ReportRange, off: number) {
  * window — e.g. '3mo' at `off=0` is [-2,-1,0] (this month and the two
  * before it), not centered on `off`. */
 export function rangeOffsets(range: ReportRange, off: number): number[] {
-  const span = range === '3mo' ? 3 : range === '6mo' ? 6 : range === 'year' ? 12 : 1;
+  // 'year' is the calendar year to date: January through the viewed month.
+  const span = range === '3mo' ? 3 : range === '6mo' ? 6 : range === 'year' ? monthInfo(off).month + 1 : 1;
   return Array.from({ length: span }, (_, i) => off - (span - 1) + i);
 }
 
@@ -262,8 +263,8 @@ export function rangeOffsets(range: ReportRange, off: number): number[] {
  * the Reports header label needs to reflect the whole window, not just
  * whatever month `monthOffset` happens to be on. */
 export function rangeLabel(range: ReportRange, off: number): string {
-  if (range === 'month') return monthLabel(off);
   const offsets = rangeOffsets(range, off);
+  if (offsets.length === 1) return monthLabel(off);
   const first = offsets[0];
   const last = offsets[offsets.length - 1];
   const a = monthInfo(first);

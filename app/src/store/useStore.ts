@@ -177,6 +177,14 @@ interface Actions {
   openIncomeModal: () => void;
   openTransferModal: () => void;
   openDebtModal: () => void;
+  openDebtModalFor: (personId: string) => void;
+  deleteDebtPayment: (index: number) => void;
+  openEditShoppingList: () => void;
+  deleteShoppingList: () => void;
+  editShoppingItem: (itemId: string) => void;
+  deleteShoppingItem: () => void;
+  confirmRegenerateRecoveryKey: () => Promise<void>;
+  cancelDisablePinLock: () => void;
   openShoppingItemModalFromFab: () => void;
   openShoppingItemModal: () => void;
   addShoppingList: () => void;
@@ -286,7 +294,7 @@ const initialState: AppState = {
   screen: 'splash', pinEntry: '', dash: 'home', monthOffset: 0, fabOpen: false,
   modal: null, modalMode: 'add', editId: null,
   welcomeTourSeen: false, tourStep: 0, tourOrigin: 'firstRun',
-  pinRecoveryStep: null, recoveryOption: 'biometric', recoveryKeyInput: '', newPinEntry: '',
+  pinRecoveryStep: null, recoveryOption: 'biometric', recoveryKeyInput: '', newPinEntry: '', newPinFirst: '',
   pinError: '', biometricAvailable: false, newRecoveryKeyText: '', securityMessage: '',
   fAmount: '', fTitle: '', fTags: '', fQty: '', fPhone: '',
   fCatId: null, fAccId: null, fProfileId: null,
@@ -297,7 +305,7 @@ const initialState: AppState = {
   fBudgetCatId: null, fRecurringType: 'expense',
   fBillAmountVaries: false, fBillReminder: '3 days before', fDueDate: '', fDebtReminderDate: '', fReceiptUri: '',
   fApplyScope: 'going', formError: '',
-  fTxDate: '', fNote: '', fDebtAccId: '', fOverdraftAck: '', undoTx: null,
+  fTxDate: '', fNote: '', fDebtAccId: '', fOverdraftAck: '', undoTx: null, undoExtra: [],
   fShopCreateExpense: true, fAdjNegative: false, pinLockedUntil: 0,
   txFilter: 'all', txSearch: '', searchQuery: '', tagFilter: null,
   plansTab: 'lists', activeListId: null, catTab: 'expense', debtsTab: 'debts',
@@ -360,11 +368,11 @@ export const useStore = create<Store>((set, get) => ({
   setCatTab: (t) => set({ catTab: t }),
   setDebtsTab: (t) => set({ debtsTab: t }),
 
-  monthPrev: () => set((s) => ({ monthOffset: s.monthOffset - 1 })),
-  monthNext: () => set((s) => ({ monthOffset: s.monthOffset + 1 })),
-  monthToday: () => set({ monthOffset: 0 }),
+  monthPrev: () => set((s) => ({ monthOffset: s.monthOffset - 1, calSelectedDate: null })),
+  monthNext: () => set((s) => ({ monthOffset: s.monthOffset + 1, calSelectedDate: null })),
+  monthToday: () => set({ monthOffset: 0, calSelectedDate: null }),
   openMonthPicker: () => set({ modal: 'monthPicker' }),
-  pickMonth: (offset) => set({ monthOffset: offset, modal: null }),
+  pickMonth: (offset) => set({ monthOffset: offset, modal: null, calSelectedDate: null }),
 
   // ---------- splash / pin ----------
   // `pinRecoveryStep` doubles as the PIN-screen sub-mode: null = normal
@@ -403,6 +411,10 @@ export const useStore = create<Store>((set, get) => ({
         const ok = await verifyPin(next);
         if (ok) {
           await clearFailedPins();
+          if (get().pinRecoveryStep === 'disable') {
+            set({ screen: 'dash', dash: 'moreSettings', pinRecoveryStep: null, pinLockOn: false, pinEntry: '', pinLockedUntil: 0 });
+            return;
+          }
           set({ screen: 'dash', pinEntry: '', pinLockedUntil: 0 });
         } else {
           const lock = await recordFailedPin();
@@ -423,7 +435,8 @@ export const useStore = create<Store>((set, get) => ({
       pinError: '',
     });
   },
-  cancelPinRecovery: () => set({ pinRecoveryStep: null, recoveryKeyInput: '', newPinEntry: '', pinError: '' }),
+  cancelPinRecovery: () => set({ pinRecoveryStep: null, recoveryKeyInput: '', newPinEntry: '', newPinFirst: '', pinError: '' }),
+  cancelDisablePinLock: () => set({ screen: 'dash', pinRecoveryStep: null, pinEntry: '', pinError: '' }),
   selectBiometricOption: () => set({ recoveryOption: 'biometric' }),
   selectKeyOption: () => set({ recoveryOption: 'key' }),
   continueRecovery: async () => {
@@ -440,18 +453,24 @@ export const useStore = create<Store>((set, get) => ({
   verifyRecoveryKey: async () => {
     const s = get();
     const ok = await verifyRecoveryKeyMatch(s.recoveryKeyInput);
-    if (ok) set({ pinRecoveryStep: 'newpin', recoveryKeyInput: '', pinError: '', newPinEntry: '' });
+    if (ok) set({ pinRecoveryStep: 'newpin', recoveryKeyInput: '', pinError: '', newPinEntry: '', newPinFirst: '' });
     else set({ pinError: "That recovery key doesn't match" });
   },
   pressNewPinKey: (k) => {
     if (k === '') return;
-    if (k === '⌫') { set((s) => ({ newPinEntry: s.newPinEntry.slice(0, -1) })); return; }
+    if (k === '⌫') { set((s) => ({ newPinEntry: s.newPinEntry.slice(0, -1), pinError: '' })); return; }
     const s = get();
     if (s.newPinEntry.length >= 4) return;
     const next = s.newPinEntry + k;
-    set({ newPinEntry: next });
+    set({ newPinEntry: next, pinError: '' });
     if (next.length === 4) {
       setTimeout(async () => {
+        // Ask for the PIN twice — a typo here would otherwise lock the user
+        // out until they find their Recovery Key.
+        const first = get().newPinFirst;
+        if (!first) { set({ newPinFirst: next, newPinEntry: '' }); return; }
+        if (first !== next) { set({ newPinFirst: '', newPinEntry: '', pinError: 'Those PINs didn’t match. Start again.' }); return; }
+        set({ newPinFirst: '' });
         await setPin(next);
         const st = get();
         if (st.pinRecoveryStep === 'setup') {
@@ -485,6 +504,7 @@ export const useStore = create<Store>((set, get) => ({
   openIncomeModal: () => { get().openTxModal('income', null); set({ fabOpen: false }); },
   openTransferModal: () => set((s) => ({ ...resetForm(s), modal: 'transfer', modalMode: 'add', fabOpen: false })),
   openDebtModal: () => set((s) => ({ ...resetForm(s), modal: 'debt', modalMode: 'add', fabOpen: false })),
+  openDebtModalFor: (personId) => set((s) => ({ ...resetForm(s), modal: 'debt', modalMode: 'add', fabOpen: false, fDebtPersonId: personId })),
   openShoppingItemModalFromFab: () => set((s) => ({ ...resetForm(s), modal: 'shoppingItem', modalMode: 'add', fabOpen: false })),
   openShoppingItemModal: () => set((s) => ({ ...resetForm(s), modal: 'shoppingItem', modalMode: 'add', fShoppingListId: s.activeListId })),
   addShoppingList: () => set((s) => ({ ...resetForm(s), modal: 'newShoppingList', modalMode: 'add', fTitle: '', fRepeat: 'One-time' })),
@@ -736,7 +756,11 @@ export const useStore = create<Store>((set, get) => ({
   },
   payBill: (billId) => {
     const s = get();
-    const b = s.bills.find((x) => x.id === billId)!;
+    const b = s.bills.find((x) => x.id === billId);
+    if (!b) return;
+    // A paid one-time bill is done — tapping it opens it for editing rather
+    // than paying (and recording the expense) a second time.
+    if (b.paid) { get().editBill(b.id); return; }
     set({ ...resetForm(s), modal: 'billPay', modalMode: 'add', editId: b.id, fAmount: b.amountVaries ? '' : String(b.amount), fAccId: pickAccount(s, b.accountId) });
   },
   openAddSubscription: () => set((s) => ({ ...resetForm(s), modal: 'subscription', modalMode: 'add' })),
@@ -797,12 +821,13 @@ export const useStore = create<Store>((set, get) => ({
   // Regenerates the Recovery Key rather than "viewing" it — only the hash is
   // ever stored (per PRD §31, "we don't store this and can't recover it for
   // you"), so the original plaintext genuinely cannot be shown again.
-  openRecoveryKey: () => {
-    (async () => {
-      const key = await generateRecoveryKey();
-      await setRecoveryKeyHash(key);
-      set({ modal: 'recoveryKey', newRecoveryKeyText: key });
-    })();
+  // Opens a confirm step first; the old key only stops working once the
+  // user taps "Replace" (confirmRegenerateRecoveryKey).
+  openRecoveryKey: () => set({ modal: 'recoveryKey', newRecoveryKeyText: '' }),
+  confirmRegenerateRecoveryKey: async () => {
+    const key = await generateRecoveryKey();
+    await setRecoveryKeyHash(key);
+    set({ newRecoveryKeyText: key });
   },
 
   // ---------- save/delete ----------
@@ -842,8 +867,13 @@ export const useStore = create<Store>((set, get) => ({
       return true;
     };
 
+    /** The form's chosen date, or today. */
+    const formDate = /^\d{4}-\d{2}-\d{2}$/.test(s.fTxDate) ? s.fTxDate : todayStr();
+
     if (s.modal === 'expense' || s.modal === 'income') {
-      if (!s.fAccId || !accs.some((a) => a.id === s.fAccId)) return fail('Choose an account.');
+      // Editing an old entry may keep its (since deleted) account.
+      const keepsOldAccount = s.modalMode === 'edit' && s.transactions.find((t) => t.id === s.editId)?.accountId === s.fAccId;
+      if (!s.fAccId || (!accs.some((a) => a.id === s.fAccId) && !keepsOldAccount)) return fail('Choose an account.');
       if (s.modal === 'expense' && overdraft(s.fAccId, amt, s.modalMode === 'edit' ? s.editId : null)) return;
       const tags = Array.from(new Set(s.fTags.split(',').map((t) => t.trim().toLowerCase()).filter(Boolean)));
       const receiptUri = s.fReceiptUri || undefined;
@@ -864,13 +894,14 @@ export const useStore = create<Store>((set, get) => ({
       if (!fromId || !toId) return fail('Choose both accounts.');
       if (fromId === toId) return fail('Choose two different accounts.');
       if (overdraft(fromId, amt)) return;
+      const txDate = /^\d{4}-\d{2}-\d{2}$/.test(s.fTxDate) ? s.fTxDate : todayStr();
       const fromAcc = accById(s, fromId);
       const toAcc = accById(s, toId);
       const pairId = newTxId();
       set({
         transactions: s.transactions.concat([
-          { id: pairId + '_out', title: `Transfer to ${toAcc.name}`, catId: '', accountId: fromId, type: 'transfer', transferDir: 'out', amount: amt, date: todayStr(), tags: [], profileId: 'me' },
-          { id: pairId + '_in', title: `Transfer from ${fromAcc.name}`, catId: '', accountId: toId, type: 'transfer', transferDir: 'in', amount: amt, date: todayStr(), tags: [], profileId: 'me' },
+          { id: pairId + '_out', title: `Transfer to ${toAcc.name}`, catId: '', accountId: fromId, type: 'transfer', transferDir: 'out', amount: amt, date: txDate, tags: [], profileId: 'me' },
+          { id: pairId + '_in', title: `Transfer from ${fromAcc.name}`, catId: '', accountId: toId, type: 'transfer', transferDir: 'in', amount: amt, date: txDate, tags: [], profileId: 'me' },
         ]),
         modal: null,
       });
@@ -902,9 +933,21 @@ export const useStore = create<Store>((set, get) => ({
         transactions: accId
           ? s.transactions.concat([{
               id: newTxId(), title: s.fDebtDirection === 'owed' ? `Lent to ${who}` : `Borrowed from ${who}`, catId: '', accountId: accId,
-              type: s.fDebtDirection === 'owed' ? 'debt_lend' : 'debt_borrow', amount: amt, date: todayStr(), tags: [], profileId: 'me', refId: debtId,
+              type: s.fDebtDirection === 'owed' ? 'debt_lend' : 'debt_borrow', amount: amt, date: formDate, tags: [], profileId: 'me', refId: debtId,
             }])
           : s.transactions,
+        modal: null,
+      });
+    } else if (s.modal === 'shoppingItem' && s.modalMode === 'edit') {
+      set({
+        shoppingLists: s.shoppingLists.map((l) => (l.id !== s.fShoppingListId ? l : {
+          ...l, items: l.items.map((it) => (it.id === s.editId ? { ...it, name: s.fTitle.trim() || it.name, qty: s.fQty, price: amt } : it)),
+        })),
+        modal: null,
+      });
+    } else if (s.modal === 'editShoppingList') {
+      set({
+        shoppingLists: s.shoppingLists.map((l) => (l.id === s.activeListId ? { ...l, name: s.fTitle.trim() || l.name, budget: amt } : l)),
         modal: null,
       });
     } else if (s.modal === 'shoppingItem') {
@@ -920,11 +963,11 @@ export const useStore = create<Store>((set, get) => ({
       const who = personById(s, debt.personId).name;
       const txId = accId ? newTxId() : undefined;
       set({
-        debts: s.debts.map((d) => (d.id === debt.id ? { ...d, payments: d.payments.concat([{ date: dayFmt(todayStr()), amount: amt, txId }]) } : d)),
+        debts: s.debts.map((d) => (d.id === debt.id ? { ...d, payments: d.payments.concat([{ date: formDate, amount: amt, txId }]) } : d)),
         transactions: accId
           ? s.transactions.concat([{
               id: txId!, title: debt.direction === 'owe' ? `Paid ${who}` : `Repaid by ${who}`, catId: '', accountId: accId,
-              type: 'debt_payment', transferDir: debt.direction === 'owe' ? 'out' : 'in', amount: amt, date: todayStr(), tags: [], profileId: 'me', refId: debt.id,
+              type: 'debt_payment', transferDir: debt.direction === 'owe' ? 'out' : 'in', amount: amt, date: formDate, tags: [], profileId: 'me', refId: debt.id,
             }])
           : s.transactions,
         modal: null,
@@ -990,7 +1033,7 @@ export const useStore = create<Store>((set, get) => ({
       if (overdraft(accId, amt)) return;
       set({
         goals: s.goals.map((x) => (x.id === s.editId ? { ...x, saved: x.saved + amt } : x)),
-        transactions: s.transactions.concat([{ id: newTxId(), title: `${g?.name ?? 'Goal'} (contribution)`, catId: '', accountId: accId, type: 'savings_contribution', amount: amt, date: todayStr(), tags: [], profileId: 'me', refId: s.editId ?? undefined }]),
+        transactions: s.transactions.concat([{ id: newTxId(), title: `${g?.name ?? 'Goal'} (contribution)`, catId: '', accountId: accId, type: 'savings_contribution', amount: amt, date: formDate, tags: [], profileId: 'me', refId: s.editId ?? undefined }]),
         modal: null,
       });
     } else if (s.modal === 'goalWithdraw') {
@@ -1000,7 +1043,7 @@ export const useStore = create<Store>((set, get) => ({
       const accId = pickAccount(s, s.fAccId)!;
       set({
         goals: s.goals.map((x) => (x.id === g.id ? { ...x, saved: x.saved - amt } : x)),
-        transactions: s.transactions.concat([{ id: newTxId(), title: `${g.name} (withdrawal)`, catId: '', accountId: accId, type: 'savings_withdrawal', amount: amt, date: todayStr(), tags: [], profileId: 'me', refId: g.id }]),
+        transactions: s.transactions.concat([{ id: newTxId(), title: `${g.name} (withdrawal)`, catId: '', accountId: accId, type: 'savings_withdrawal', amount: amt, date: formDate, tags: [], profileId: 'me', refId: g.id }]),
         modal: null,
       });
     } else if (s.modal === 'bill') {
@@ -1071,10 +1114,13 @@ export const useStore = create<Store>((set, get) => ({
     if (s.modal !== 'expense' && s.modal !== 'income') { set({ modal: null }); return; }
     const tx = s.transactions.find((t) => t.id === s.editId);
     if (!tx) { set({ modal: null }); return; }
-    get().askDelete(`Delete "${tx.title}"?`, `${s.currency}${fmtAbs(tx.amount)} on ${dayFmt(tx.date)} will be removed. You can undo this for a few seconds.`, null, () => {
+    // A goal write-off is two rows (release + expense); removing one alone
+    // would leave the account off by the written-off amount.
+    const partner = tx.id.endsWith('_exp') ? s.transactions.find((t) => t.id === tx.id.replace(/_exp$/, '_rel')) : undefined;
+    get().askDelete(`Delete "${tx.title}"?`, `${s.currency}${fmtAbs(tx.amount)} on ${dayFmt(tx.date)} will be removed${partner ? ', along with its matching goal-release entry' : ''}. You can undo this for a few seconds.`, null, () => {
       const st = get();
       if (st.undoTx?.receiptUri) deleteReceiptFile(st.undoTx.receiptUri);
-      set({ transactions: st.transactions.filter((t) => t.id !== tx.id), undoTx: tx, modal: null, editId: null });
+      set({ transactions: st.transactions.filter((t) => t.id !== tx.id && t.id !== partner?.id), undoTx: tx, undoExtra: partner ? [partner] : [], modal: null, editId: null });
     });
   },
   undoDelete: () => {
@@ -1083,13 +1129,14 @@ export const useStore = create<Store>((set, get) => ({
     if (!tx) return;
     // Put it back where it was in ledger order (Activity sorts by position
     // within a day), falling back to the end.
-    set({ transactions: s.transactions.some((t) => t.id === tx.id) ? s.transactions : s.transactions.concat([tx]), undoTx: null });
+    const back = [tx, ...s.undoExtra].filter((x) => !s.transactions.some((t) => t.id === x.id));
+    set({ transactions: back.length ? s.transactions.concat(back) : s.transactions, undoTx: null, undoExtra: [] });
   },
   dismissUndo: () => {
     const tx = get().undoTx;
     if (!tx) return;
     if (tx.receiptUri) deleteReceiptFile(tx.receiptUri);
-    set({ undoTx: null });
+    set({ undoTx: null, undoExtra: [] });
   },
   openTxDetail: (id) => {
     const s = get();
@@ -1117,7 +1164,10 @@ export const useStore = create<Store>((set, get) => ({
     }
     const pair = t.type === 'transfer' ? t.id.replace(/_(out|in)$/, '') : null;
     const ids = new Set(pair && pair !== t.id ? [pair + '_out', pair + '_in'] : [t.id]);
+    const writeOff = t.id.endsWith('_rel') && s.transactions.some((x) => x.id === t.id.replace(/_rel$/, '_exp'));
+    if (writeOff) ids.add(t.id.replace(/_rel$/, '_exp'));
     const what = t.type === 'transfer' ? 'Both sides of this transfer will be removed.'
+      : writeOff ? 'Its matching write-off expense will be removed too.'
       : isSavings ? 'The goal’s saved amount will be adjusted to match.'
       : t.type === 'debt_payment' ? 'The payment will be removed from the debt too.'
       : 'The account balance will change to match.';
@@ -1189,7 +1239,14 @@ export const useStore = create<Store>((set, get) => ({
     if (turningOn && !(await hasPinSet())) {
       // Can't enable a lock with nothing to check against — send the user
       // through PIN setup now rather than silently arming an empty lock.
-      set({ pinLockOn: true, screen: 'pin', pinRecoveryStep: 'setup', pinEntry: '', newPinEntry: '' });
+      set({ pinLockOn: true, screen: 'pin', pinRecoveryStep: 'setup', pinEntry: '', newPinEntry: '', newPinFirst: '', pinError: '' });
+      return;
+    }
+    if (!turningOn && (await hasPinSet())) {
+      // Turning the lock off needs the PIN, so someone holding an unlocked
+      // phone can't just switch it off.
+      const lock = await getPinLockout();
+      set({ screen: 'pin', pinRecoveryStep: 'disable', pinEntry: '', pinError: '', pinLockedUntil: lock.lockedUntil });
       return;
     }
     set({ pinLockOn: turningOn });
@@ -1281,7 +1338,12 @@ export const useStore = create<Store>((set, get) => ({
     const item = list && list.items.find((i) => i.id === itemId);
     if (!item) return;
     if (item.checked) {
-      set({ shoppingLists: s.shoppingLists.map((l) => (l.id !== listId ? l : { ...l, items: l.items.map((it) => (it.id === itemId ? { ...it, checked: false } : it)) })) });
+      // Unticking undoes the tick: the expense it recorded goes too, so
+      // ticking again can't record it twice.
+      set({
+        shoppingLists: s.shoppingLists.map((l) => (l.id !== listId ? l : { ...l, items: l.items.map((it) => (it.id === itemId ? { ...it, checked: false, actualPrice: undefined, txId: undefined } : it)) })),
+        transactions: item.txId ? s.transactions.filter((t) => t.id !== item.txId) : s.transactions,
+      });
       return;
     }
     const shopCat = activeCategories(s, 'expense').find((c) => SHOPPING_CATEGORY_HINT.test(c.name));
@@ -1301,21 +1363,73 @@ export const useStore = create<Store>((set, get) => ({
     const item = s.shoppingLists.find((l) => l.id === s.fShoppingCheckListId)?.items.find((it) => it.id === s.fShoppingCheckItemId);
     const accId = s.fShopCreateExpense ? pickAccount(s, s.fAccId) : null;
     if (s.fShopCreateExpense && !accId) { set({ formError: 'Add an account first, or turn off “Record as expense”.' }); return; }
+    const txId = accId ? newTxId() : undefined;
     set({
-      shoppingLists: s.shoppingLists.map((l) => (l.id !== s.fShoppingCheckListId ? l : { ...l, items: l.items.map((it) => (it.id === s.fShoppingCheckItemId ? { ...it, checked: true, actualPrice: amt } : it)) })),
+      shoppingLists: s.shoppingLists.map((l) => (l.id !== s.fShoppingCheckListId ? l : { ...l, items: l.items.map((it) => (it.id === s.fShoppingCheckItemId ? { ...it, checked: true, actualPrice: amt, txId } : it)) })),
       transactions: accId
-        ? s.transactions.concat([{ id: newTxId(), title: item?.name || 'Shopping', catId: s.fCatId || '', accountId: accId, type: 'expense', amount: amt, date: todayStr(), tags: ['shopping'], profileId: defaultProfileId(s) || 'me' }])
+        ? s.transactions.concat([{ id: txId!, title: item?.name || 'Shopping', catId: s.fCatId || '', accountId: accId, type: 'expense', amount: amt, date: todayStr(), tags: ['shopping'], profileId: defaultProfileId(s) || 'me' }])
         : s.transactions,
       modal: null,
     });
   },
-  deleteNote: (id) => set((s) => ({ notesList: s.notesList.filter((n) => n.id !== id) })),
+  deleteNote: (id) => {
+    const n = get().notesList.find((x) => x.id === id);
+    if (!n) return;
+    get().askDelete('Delete this note?', n.text.length > 80 ? n.text.slice(0, 80) + '…' : n.text, null, () => {
+      set((st) => ({ notesList: st.notesList.filter((x) => x.id !== id), modal: null }));
+    });
+  },
   addNote: () => {
     const s = get();
     if (!s.newNoteText.trim()) return;
     set({ notesList: s.notesList.concat([{ id: 'n' + Date.now(), text: s.newNoteText.trim() }]), newNoteText: '' });
   },
   setNewNoteText: (v) => set({ newNoteText: v }),
+
+  deleteDebtPayment: (index) => {
+    const s = get();
+    const debt = s.debts.find((d) => d.id === s.activeDebtId);
+    const p = debt?.payments[index];
+    if (!debt || !p) return;
+    const linked = p.txId && s.transactions.some((t) => t.id === p.txId);
+    get().askDelete('Remove this payment?', `${s.currency}${fmtAbs(p.amount)}${/^\d{4}-\d{2}-\d{2}$/.test(p.date) ? ` on ${dayFmt(p.date)}` : ''} comes off the debt${linked ? ' and its account entry is removed' : ''}.`, null, () => {
+      set((st) => ({
+        debts: st.debts.map((d) => (d.id === debt.id ? { ...d, payments: d.payments.filter((_, i) => i !== index) } : d)),
+        transactions: p.txId ? st.transactions.filter((t) => t.id !== p.txId) : st.transactions,
+        modal: null,
+      }));
+    });
+  },
+  openEditShoppingList: () => {
+    const s = get();
+    const l = s.shoppingLists.find((x) => x.id === s.activeListId);
+    if (!l) return;
+    set({ ...resetForm(s), modal: 'editShoppingList', modalMode: 'edit', editId: l.id, fTitle: l.name, fAmount: l.budget ? String(l.budget) : '' });
+  },
+  deleteShoppingList: () => {
+    const s = get();
+    const l = s.shoppingLists.find((x) => x.id === s.activeListId);
+    if (!l) return;
+    get().askDelete(`Delete "${l.name}"?`, 'The list and its items are removed. Expenses already recorded from it stay in your history.', null, () => {
+      set((st) => ({ shoppingLists: st.shoppingLists.filter((x) => x.id !== l.id), activeListId: null, modal: null, dash: 'plans', plansTab: 'lists' }));
+    });
+  },
+  editShoppingItem: (itemId) => {
+    const s = get();
+    const it = s.shoppingLists.find((l) => l.id === s.activeListId)?.items.find((x) => x.id === itemId);
+    if (!it) return;
+    set({ ...resetForm(s), modal: 'shoppingItem', modalMode: 'edit', editId: it.id, fShoppingListId: s.activeListId, fTitle: it.name, fQty: it.qty, fAmount: it.price ? String(it.price) : '' });
+  },
+  deleteShoppingItem: () => {
+    const s = get();
+    const listId = s.fShoppingListId;
+    const it = s.shoppingLists.find((l) => l.id === listId)?.items.find((x) => x.id === s.editId);
+    if (!it) return;
+    set({
+      shoppingLists: s.shoppingLists.map((l) => (l.id !== listId ? l : { ...l, items: l.items.filter((x) => x.id !== it.id) })),
+      modal: null,
+    });
+  },
 
   setField: (key, value) => set({ [key]: value, formError: '' } as any),
   setCurrency: (c) => set({ currency: c }),

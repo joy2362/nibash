@@ -25,7 +25,7 @@ const TITLES: Record<string, string> = {
   goalContribute: 'Add money', goalWithdraw: 'Withdraw money', bill: 'Add bill', billPay: 'Pay bill', subscription: 'Subscription',
   recurring: 'Recurring transaction', recoveryKey: 'New recovery key', monthPicker: 'Select month',
   goalDelete: 'Delete goal', newShoppingList: 'New shopping list', templatePicker: 'Use a template',
-  shoppingCheck: 'Mark as purchased', txDetail: 'Entry', adjustBalance: 'Adjust balance',
+  shoppingCheck: 'Mark as purchased', txDetail: 'Entry', adjustBalance: 'Adjust balance', editShoppingList: 'Edit list',
 };
 
 export function ModalHost() {
@@ -46,6 +46,7 @@ export function ModalHost() {
   if (modal === 'bill') title = editing ? 'Edit bill' : 'Add bill';
   if (modal === 'recurring') title = editing ? 'Edit recurring transaction' : 'Add recurring transaction';
   if (modal === 'debt') title = editing ? 'Edit debt' : 'Add debt';
+  if (modal === 'shoppingItem') title = editing ? 'Edit item' : 'Add item';
   if (modal === 'confirmDelete') title = s.confirmTitle;
 
   const showSave = !NO_SAVE_MODALS.includes(modal);
@@ -63,6 +64,8 @@ export function ModalHost() {
           {showSave && <PrimaryButton label={saveLabel} onPress={s.saveTransaction} style={{ marginTop: 4 }} />}
           {showDelete && <SecondaryButton label="Delete" onPress={s.deleteTransaction} style={{ marginTop: 8 }} />}
           {modal === 'debt' && editing && <SecondaryButton label="Delete debt" onPress={s.deleteDebt} color={colors.expense} style={{ marginTop: 8 }} />}
+          {modal === 'shoppingItem' && editing && <SecondaryButton label="Remove item" onPress={s.deleteShoppingItem} color={colors.expense} style={{ marginTop: 8 }} />}
+          {modal === 'editShoppingList' && <SecondaryButton label="Delete list" onPress={s.deleteShoppingList} color={colors.expense} style={{ marginTop: 8 }} />}
           {modal === 'txDetail' && <SecondaryButton label="Delete" onPress={s.deleteLedgerTx} color={colors.expense} style={{ marginTop: 4 }} />}
         </>
       )}
@@ -128,6 +131,13 @@ function ModalBody({ modal }: { modal: string }) {
       return <TxDetailBody />;
     case 'adjustBalance':
       return <AdjustBalanceBody />;
+    case 'editShoppingList':
+      return (
+        <>
+          <TextField label="List name" value={s.fTitle} onChangeText={(v) => s.setField('fTitle', v)} placeholder="e.g. Weekly bazar" />
+          <TextField label="Budget (optional)" value={s.fAmount} onChangeText={(v) => s.setField('fAmount', v)} placeholder="0" keyboardType="decimal-pad" />
+        </>
+      );
     default:
       return null;
   }
@@ -145,6 +155,10 @@ function TxForm() {
   const catType = s.modal === 'income' ? 'income' : 'expense';
   const categories = activeCategories(s, catType).map((c) => ({ label: c.name, value: c.id }));
   const accounts = activeAccounts(s).map((a) => ({ label: a.name, value: a.id }));
+  // Editing an entry on a since-deleted account: keep that account selectable
+  // so the entry can be edited without being moved.
+  const oldAcc = s.modalMode === 'edit' ? s.transactions.find((t) => t.id === s.editId)?.accountId : undefined;
+  if (oldAcc && !accounts.some((a) => a.value === oldAcc)) accounts.push({ label: `${accById(s, oldAcc).name} (deleted)`, value: oldAcc });
   const profiles = s.profiles.map((p) => ({ label: p.name, value: p.id }));
   const currentTags = s.fTags.split(',').map((t) => t.trim().toLowerCase()).filter(Boolean);
   const suggestions = allTags(s).filter((t) => !currentTags.includes(t)).slice(0, 8);
@@ -242,6 +256,7 @@ function TransferForm() {
       <AmountField value={s.fAmount} onChangeText={(v) => s.setField('fAmount', v)} currency={s.currency} />
       <Field label="From"><ChipGroup options={accounts} value={s.fTransferFrom} onChange={(v) => s.setField('fTransferFrom', v)} /></Field>
       <Field label="To"><ChipGroup options={accounts} value={s.fTransferTo} onChange={(v) => s.setField('fTransferTo', v)} /></Field>
+      <DateField label="Date" value={s.fTxDate} onChange={(v) => s.setField('fTxDate', v)} />
     </>
   );
 }
@@ -270,6 +285,7 @@ function DebtForm() {
       <Field label={s.fDebtDirection === 'owed' ? 'Money left from (optional)' : 'Money went into (optional)'}>
         <ChipGroup options={debtAccountOptions(s)} value={s.fDebtAccId} onChange={(v) => s.setField('fDebtAccId', v)} />
       </Field>
+      <DateField label="Date" value={s.fTxDate} onChange={(v) => s.setField('fTxDate', v)} />
       <DateField label="Reminder date (optional)" value={s.fDebtReminderDate} onChange={(v) => s.setField('fDebtReminderDate', v)} optional />
     </>
   );
@@ -294,6 +310,7 @@ function DebtPaymentForm() {
       <Field label={debt?.direction === 'owe' ? 'Paid from' : 'Received into'}>
         <ChipGroup options={debtAccountOptions(s)} value={s.fDebtAccId} onChange={(v) => s.setField('fDebtAccId', v)} />
       </Field>
+      <DateField label="Date" value={s.fTxDate} onChange={(v) => s.setField('fTxDate', v)} />
     </>
   );
 }
@@ -303,7 +320,7 @@ function ShoppingItemForm() {
   const lists = s.shoppingLists.map((l) => ({ label: l.name, value: l.id }));
   return (
     <>
-      <Field label="List"><ChipGroup options={lists} value={s.fShoppingListId} onChange={(v) => s.setField('fShoppingListId', v)} /></Field>
+      {s.modalMode !== 'edit' && <Field label="List"><ChipGroup options={lists} value={s.fShoppingListId} onChange={(v) => s.setField('fShoppingListId', v)} /></Field>}
       <TextField label="Item name" value={s.fTitle} onChangeText={(v) => s.setField('fTitle', v)} placeholder="e.g. Milk" />
       <View style={{ flexDirection: 'row', gap: 12 }}>
         <View style={{ flex: 1 }}><TextField label="Quantity" value={s.fQty} onChangeText={(v) => s.setField('fQty', v)} placeholder="e.g. 1 kg" /></View>
@@ -424,6 +441,7 @@ function GoalContributeForm() {
     <>
       <AmountField value={s.fAmount} onChangeText={(v) => s.setField('fAmount', v)} currency={s.currency} />
       <Field label="From account"><ChipGroup options={accounts} value={s.fAccId} onChange={(v) => s.setField('fAccId', v)} /></Field>
+      <DateField label="Date" value={s.fTxDate} onChange={(v) => s.setField('fTxDate', v)} />
     </>
   );
 }
@@ -437,6 +455,7 @@ function GoalWithdrawForm() {
       <Text style={styles.context}>{`Available to withdraw: ${s.currency}${fmtAbs(g?.saved ?? 0)}`}</Text>
       <AmountField value={s.fAmount} onChangeText={(v) => s.setField('fAmount', v)} currency={s.currency} />
       <Field label="To account"><ChipGroup options={accounts} value={s.fAccId} onChange={(v) => s.setField('fAccId', v)} /></Field>
+      <DateField label="Date" value={s.fTxDate} onChange={(v) => s.setField('fTxDate', v)} />
     </>
   );
 }
@@ -500,10 +519,22 @@ function RecurringForm() {
 
 function RecoveryKeyBody() {
   const s = useStore();
+  if (!s.newRecoveryKeyText) {
+    return (
+      <>
+        <Text style={[styles.context, { textAlign: 'left', marginBottom: 16 }]}>
+          This makes a new Recovery Key and your current one stops working straight away. Only do this if you've lost
+          the old one or think someone else has seen it.
+        </Text>
+        <PrimaryButton label="Replace my Recovery Key" onPress={s.confirmRegenerateRecoveryKey} style={{ marginBottom: 8 }} />
+        <SecondaryButton label="Cancel" onPress={s.closeModal} />
+      </>
+    );
+  }
   return (
     <>
       <Text style={[styles.context, { textAlign: 'left', marginBottom: 16 }]}>
-        This replaces your old Recovery Key — it stops working the moment you leave this screen.
+        Your old Recovery Key no longer works.
         Save the new one somewhere safe; we don't store it and can't recover it for you.
       </Text>
       <View style={styles.keyBox}><Text style={styles.keyText}>{s.newRecoveryKeyText}</Text></View>

@@ -16,6 +16,7 @@ const TABS: { label: string; value: AppPlansTab }[] = [
   { label: 'Goals', value: 'goals' }, { label: 'Calendar', value: 'calendar' },
 ];
 type AppPlansTab = 'lists' | 'budgets' | 'goals' | 'calendar';
+const WEEKDAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
 export function PlansScreen() {
   const s = useStore();
@@ -79,7 +80,7 @@ function BudgetsTab() {
     const cat = catById(s, b.catId);
     const amount = budgetAmountFor(s, b, off);
     const spent = monthTx(s, off).filter((t) => t.type === 'expense' && t.catId === b.catId).reduce((sum, t) => sum + t.amount, 0);
-    const pct = amount > 0 ? Math.min(100, Math.round((spent / amount) * 100)) : 0;
+    const pct = amount > 0 ? Math.round((spent / amount) * 100) : 0;
     return { id: b.id, category: cat.name, spent, amount, pct, warn: pct >= 90, barColor: pct >= 100 ? colors.expense : pct >= 90 ? colors.warning : colors.income };
   });
   return (
@@ -99,8 +100,8 @@ function BudgetsTab() {
               <Text style={styles.rowText}>{b.category}</Text>
               <Text style={styles.mutedSmall}>{s.currency}{fmtAbs(b.spent)} / {s.currency}{fmtAbs(b.amount)}</Text>
             </View>
-            <ProgressBar pct={b.pct} color={b.barColor} />
-            {b.warn && <Text style={[styles.warnText, { marginTop: 6 }]}>Used {b.pct}% of this budget.</Text>}
+            <ProgressBar pct={Math.min(100, b.pct)} color={b.barColor} />
+            {b.warn && <Text style={[styles.warnText, { marginTop: 6 }]}>{b.pct > 100 ? `Over budget — used ${b.pct}% (${s.currency}${fmtAbs(b.spent - b.amount)} over).` : `Used ${b.pct}% of this budget.`}</Text>}
           </Card>
         ))}
         {budgetsView.length === 0 && (
@@ -179,7 +180,11 @@ function CalendarTab() {
     const isSel = ds === selDate;
     return { num: i + 1, ds, hasDot, isToday, isSel };
   });
+  // Monday-first grid: blank cells before day 1 so dates sit under their weekday.
+  const lead = (new Date(year, month, 1).getDay() + 6) % 7;
   const selTx = s.transactions.filter((t) => t.date === selDate);
+  const selD = tryFromDateStr(selDate);
+  const selLabel = selDate === todayDateStr ? 'Today' : selD ? `${selD.getDate()} ${MONTHS[selD.getMonth()].slice(0, 3)} ${selD.getFullYear()}` : selDate;
   const selIncome = selTx.filter((t) => t.type === 'income').reduce((sum, t) => sum + t.amount, 0);
   const selExpense = selTx.filter((t) => t.type === 'expense').reduce((sum, t) => sum + t.amount, 0);
 
@@ -191,6 +196,10 @@ function CalendarTab() {
         <Pressable onPress={s.monthNext} hitSlop={8}><ChevronRight size={16} color={textAlpha(0.55)} /></Pressable>
       </View>
       <View style={styles.calGrid}>
+        {WEEKDAYS.map((w, i) => (
+          <View key={'w' + i} style={styles.calHead}><Text style={styles.calHeadLabel}>{w}</Text></View>
+        ))}
+        {Array.from({ length: lead }, (_, i) => <View key={'b' + i} style={styles.calBlank} />)}
         {days.map((d) => (
           <Pressable
             key={d.ds}
@@ -206,7 +215,7 @@ function CalendarTab() {
         ))}
       </View>
       <Card>
-        <Text style={[styles.rowText, { marginBottom: 8 }]}>{selDate === todayDateStr ? 'Today' : selDate}</Text>
+        <Text style={[styles.rowText, { marginBottom: 8 }]}>{selLabel}</Text>
         <View style={styles.rowBetween}>
           <Text style={styles.smallBody}>Income</Text>
           <Text style={[styles.smallBody, { color: colors.income }]}>+{s.currency}{fmtAbs(selIncome)}</Text>
@@ -225,18 +234,32 @@ function CalendarTab() {
 
 export function ShoppingListDetailScreen() {
   const s = useStore();
-  const list = s.shoppingLists.find((l) => l.id === s.activeListId) || s.shoppingLists[0];
+  const list = s.shoppingLists.find((l) => l.id === s.activeListId);
+  if (!list) {
+    return (
+      <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+        <View style={styles.headerRow}>
+          <Pressable onPress={s.backToLists} hitSlop={10}><ChevronLeft /></Pressable>
+          <Text style={styles.h1}>Shopping list</Text>
+        </View>
+        <EmptyState compact iconName="bag" text="This list no longer exists." />
+      </ScrollView>
+    );
+  }
   const est = list.items.reduce((sum, i) => sum + i.price, 0);
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
       <View style={styles.headerRow}>
         <Pressable onPress={s.backToLists} hitSlop={10}><ChevronLeft /></Pressable>
-        <Text style={styles.h1}>{list.name}</Text>
+        <Text style={[styles.h1, { flex: 1 }]} numberOfLines={1}>{list.name}</Text>
+        <Pressable onPress={s.openEditShoppingList} hitSlop={8}><Text style={styles.editLink}>Edit</Text></Pressable>
       </View>
       <View style={styles.summaryGrid}>
-        <View><Text style={styles.mutedTiny}>Budget</Text><Text style={styles.summaryValue}>{s.currency}{fmtAbs(list.budget)}</Text></View>
+        <Pressable onPress={s.openEditShoppingList}><Text style={styles.mutedTiny}>Budget</Text><Text style={styles.summaryValue}>{list.budget > 0 ? `${s.currency}${fmtAbs(list.budget)}` : 'Set'}</Text></Pressable>
         <View><Text style={styles.mutedTiny}>Estimated</Text><Text style={styles.summaryValue}>{s.currency}{fmtAbs(est)}</Text></View>
-        <View><Text style={styles.mutedTiny}>Remaining</Text><Text style={[styles.summaryValue, { color: list.budget - est >= 0 ? colors.income : colors.expense }]}>{list.budget - est < 0 ? '−' : ''}{s.currency}{fmtAbs(list.budget - est)}</Text></View>
+        {list.budget > 0 && (
+          <View><Text style={styles.mutedTiny}>Remaining</Text><Text style={[styles.summaryValue, { color: list.budget - est >= 0 ? colors.income : colors.expense }]}>{list.budget - est < 0 ? '−' : ''}{s.currency}{fmtAbs(list.budget - est)}</Text></View>
+        )}
       </View>
       <View style={{ marginBottom: 16 }}>
         <Text style={[styles.mutedTiny, { marginBottom: 8 }]}>Repeat</Text>
@@ -260,6 +283,9 @@ export function ShoppingListDetailScreen() {
                 </Text>
               )}
             </View>
+            <Pressable onPress={() => s.editShoppingItem(it.id)} hitSlop={10} style={{ paddingLeft: 10 }}>
+              <Text style={{ color: textAlpha(0.5) }}>✎</Text>
+            </Pressable>
           </Pressable>
         ))}
       </View>
@@ -287,6 +313,7 @@ const styles = StyleSheet.create({
   content: { padding: 20, paddingTop: 24, paddingBottom: 130 },
   h1: { fontFamily: fonts.headingBold, fontSize: 26, letterSpacing: -0.6, color: colors.text },
   h2: { fontFamily: fonts.bodyMedium, fontSize: 17, color: colors.text },
+  editLink: { color: colors.accent, fontSize: 14 },
   headerRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 18 },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 },
   rowText: { fontSize: 14, color: colors.text },
@@ -302,6 +329,9 @@ const styles = StyleSheet.create({
   calDay: {
     width: '12%', aspectRatio: 1, borderRadius: 8, borderWidth: 1, alignItems: 'center', justifyContent: 'center',
   },
+  calHead: { width: '12%', alignItems: 'center', paddingVertical: 2 },
+  calHeadLabel: { fontSize: 11, color: textAlpha(0.45) },
+  calBlank: { width: '12%', aspectRatio: 1 },
   calDayLabel: { fontSize: 12, color: colors.text },
   calDot: { position: 'absolute', bottom: 3, width: 4, height: 4, borderRadius: 2, backgroundColor: colors.accent400 },
   summaryGrid: { flexDirection: 'row', backgroundColor: colors.surface, borderRadius: 12, padding: 14, marginBottom: 20, gap: 10 },

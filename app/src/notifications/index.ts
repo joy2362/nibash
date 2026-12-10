@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
-import { monthTx, monthKey, catById, personById, debtRemaining, fmtAbs, budgetAmountFor } from '../store/helpers';
+import { monthTx, monthKey, catById, personById, debtRemaining, fmtAbs, budgetAmountFor, dayFmt } from '../store/helpers';
 import { today, tryFromDateStr } from '../store/now';
 import type { AppState } from '../store/types';
 
@@ -114,7 +114,7 @@ function buildReminderPlan(s: AppState): PlannedReminder[] {
     out.push({
       identifier: `bill:${b.id}`,
       title: 'Bill due soon',
-      body: `${b.name} — ${cur}${fmtAbs(b.amount)} due ${b.dueDate}`,
+      body: `${b.name} — ${b.amountVaries ? 'amount varies' : cur + fmtAbs(b.amount)}, due ${dayFmt(b.dueDate)}`,
       date: fire,
     });
   }
@@ -127,7 +127,7 @@ function buildReminderPlan(s: AppState): PlannedReminder[] {
     out.push({
       identifier: `sub:${sub.id}`,
       title: 'Subscription renews soon',
-      body: `${sub.name} — ${cur}${fmtAbs(sub.amount)} on ${sub.nextDate}`,
+      body: `${sub.name} — ${cur}${fmtAbs(sub.amount)} on ${dayFmt(sub.nextDate)}`,
       date: fire,
     });
   }
@@ -146,6 +146,19 @@ function buildReminderPlan(s: AppState): PlannedReminder[] {
         ? `You owe ${who} ${cur}${fmtAbs(remaining)}`
         : `${who} owes you ${cur}${fmtAbs(remaining)}`,
       date: fire,
+    });
+  }
+
+  // Recurring transactions don't add themselves — remind on the due day so
+  // the user can add (or skip) it from More → Recurring.
+  for (const r of s.recurringTransactions) {
+    const due = dateAtNotifyHour(r.nextDate);
+    if (!future(due)) continue;
+    out.push({
+      identifier: `recurring:${r.id}`,
+      title: r.type === 'income' ? 'Recurring income due' : 'Recurring payment due',
+      body: `${r.title} — ${cur}${fmtAbs(r.amount)} today. Open Nibash to add or skip it.`,
+      date: due,
     });
   }
 

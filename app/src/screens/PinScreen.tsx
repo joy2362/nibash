@@ -114,10 +114,11 @@ export function PinScreen() {
   if (s.pinRecoveryStep === 'newpin') {
     return (
       <View style={styles.container}>
-        <Text style={styles.title}>Set a new PIN</Text>
-        <Text style={styles.subtitle}>Choose 4 digits to unlock next time.</Text>
+        <Text style={styles.title}>{s.newPinFirst ? 'Confirm your new PIN' : 'Set a new PIN'}</Text>
+        <Text style={styles.subtitle}>{s.newPinFirst ? 'Enter the same 4 digits again.' : 'Choose 4 digits to unlock next time.'}</Text>
         <Dots length={4} filled={s.newPinEntry.length} />
         <Keypad onPress={s.pressNewPinKey} />
+        <ErrorText text={s.pinError} />
       </View>
     );
   }
@@ -125,23 +126,30 @@ export function PinScreen() {
   if (s.pinRecoveryStep === 'setup') {
     return (
       <View style={styles.container}>
-        <Text style={styles.title}>Set up your PIN</Text>
-        <Text style={styles.subtitle}>Choose 4 digits to lock Nibash.</Text>
+        <Text style={styles.title}>{s.newPinFirst ? 'Confirm your PIN' : 'Set up your PIN'}</Text>
+        <Text style={styles.subtitle}>{s.newPinFirst ? 'Enter the same 4 digits again.' : 'Choose 4 digits to lock Nibash.'}</Text>
         <Dots length={4} filled={s.newPinEntry.length} />
         <Keypad onPress={s.pressNewPinKey} />
+        <ErrorText text={s.pinError} />
       </View>
     );
   }
 
+  const disabling = s.pinRecoveryStep === 'disable';
   return (
     <View style={styles.container}>
-      <Text style={styles.title}>Welcome back</Text>
-      <Text style={styles.subtitle}>Enter your PIN to unlock</Text>
+      <Text style={styles.title}>{disabling ? 'Turn off App Lock' : 'Welcome back'}</Text>
+      <Text style={styles.subtitle}>{disabling ? 'Enter your PIN to confirm' : 'Enter your PIN to unlock'}</Text>
       <Dots length={4} filled={s.pinEntry.length} />
       <View style={lockSec > 0 && { opacity: 0.3 }} pointerEvents={lockSec > 0 ? 'none' : 'auto'}>
         <Keypad onPress={s.pressKey} />
       </View>
       <ErrorText text={lockSec > 0 ? `Too many wrong PINs. Try again in ${fmtWait(lockSec)}.` : s.pinError} />
+      {disabling ? (
+        <View style={styles.linksRow}>
+          <Pressable onPress={s.cancelDisablePinLock}><Text style={styles.mutedLink}>Cancel</Text></Pressable>
+        </View>
+      ) : (
       <View style={styles.linksRow}>
         {s.biometricAvailable && s.biometricOn && (
           <GhostButton label="Use fingerprint instead" onPress={s.useFingerprint} />
@@ -150,6 +158,7 @@ export function PinScreen() {
           <Text style={styles.mutedLink}>Forgot PIN?</Text>
         </Pressable>
       </View>
+      )}
     </View>
   );
 }

@@ -18,6 +18,7 @@ import Svg, { Path } from 'react-native-svg';
 import { gradients } from '../../theme';
 import { FadeIn } from '../../components/motion';
 import { monthlyFactor } from '../../store/recurrence';
+import { todayStr } from '../../store/now';
 import { AccountIconTile, EyeToggle, GROUP_LABELS, GROUP_ORDER, accountGroup, moneyText } from '../../components/accounts';
 
 const MENU: { key: any; label: string }[] = [
@@ -354,16 +355,17 @@ export function PersonDetailScreen() {
       </View>
       {debts.length === 0 && (
         <EmptyState compact iconName="debt" text={`No debts with ${p.name}. You're all square.`}>
-          <SecondaryButton label="Add a debt" onPress={s.openDebtModal} />
+          <SecondaryButton label="Add a debt" onPress={() => s.openDebtModalFor(p.id)} />
         </EmptyState>
       )}
+      {debts.length > 0 && <DashedButton label={`+ Add a debt with ${p.name}`} onPress={() => s.openDebtModalFor(p.id)} style={{ marginTop: 12 }} />}
     </Screen>
   );
 }
 
 export function DebtDetailScreen() {
   const s = useStore();
-  const debt = s.debts.find((d) => d.id === s.activeDebtId) || s.debts[0];
+  const debt = s.debts.find((d) => d.id === s.activeDebtId);
   if (!debt) {
     return (
       <Screen>
@@ -388,8 +390,11 @@ export function DebtDetailScreen() {
       <View style={{ marginBottom: 16 }}>
         {debt.payments.map((p, i) => (
           <View key={i} style={styles.paymentRow}>
-            <Text style={styles.mutedSmall}>{p.date}</Text>
+            <Text style={[styles.mutedSmall, { flex: 1 }]}>{/^\d{4}-\d{2}-\d{2}$/.test(p.date) ? dayFmt(p.date) : p.date}</Text>
             <Text style={{ fontFamily: fonts.bodyMedium, color: colors.text }}>{s.currency}{fmtAbs(p.amount)}</Text>
+            <Pressable onPress={() => s.deleteDebtPayment(i)} hitSlop={10} style={{ paddingLeft: 14 }}>
+              <Text style={{ color: textAlpha(0.45), fontSize: 16 }}>×</Text>
+            </Pressable>
           </View>
         ))}
         {debt.payments.length === 0 && <EmptyState compact iconName="cash" text="No payments yet. Record each part-payment to see what's left." />}
@@ -403,21 +408,30 @@ export function DebtDetailScreen() {
   );
 }
 
+/** Unpaid first (soonest due first), then paid ones. */
+function sortBills<T extends { paid: boolean; dueDate: string }>(bills: T[]): T[] {
+  return bills.slice().sort((a, b) => Number(a.paid) - Number(b.paid) || a.dueDate.localeCompare(b.dueDate));
+}
+
+function billDateLabel(v: string): string {
+  return /^\d{4}-\d{2}-\d{2}$/.test(v) ? dayFmt(v) : v;
+}
+
 export function BillsScreen() {
   const s = useStore();
   return (
     <Screen>
       <Header title="Bills" onBack={s.backToMore} right={<AddBtn label="+ Add" onPress={s.openAddBill} />} />
       <View style={{ gap: 10 }}>
-        {s.bills.map((b) => {
-          const cat = catById(s, b.catId);
+        {sortBills(s.bills).map((b) => {
+          const overdue = !b.paid && b.dueDate < todayStr();
           return (
             <Card key={b.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
               <Pressable style={{ flex: 1, minWidth: 0 }} onPress={() => s.payBill(b.id)}>
                 <Text style={styles.rowText}>{b.name}</Text>
-                <Text style={{ fontSize: 11, color: b.paid ? colors.income : colors.warning }}>{b.paid ? 'Paid' : 'Due'} · {dayFmt(b.dueDate)}</Text>
+                <Text style={{ fontSize: 11, color: b.paid ? colors.income : overdue ? colors.expense : colors.warning }}>{b.paid ? 'Paid' : overdue ? 'Overdue' : 'Due'} · {billDateLabel(b.dueDate)}</Text>
               </Pressable>
-              <Pressable onPress={() => s.payBill(b.id)}><Text style={styles.balanceText}>{s.currency}{fmtAbs(b.amount)}</Text></Pressable>
+              <Pressable onPress={() => s.payBill(b.id)}><Text style={styles.balanceText}>{b.amountVaries ? 'Varies' : `${s.currency}${fmtAbs(b.amount)}`}</Text></Pressable>
               <Pressable onPress={() => s.editBill(b.id)} hitSlop={8}><Text style={{ color: textAlpha(0.5) }}>✎</Text></Pressable>
             </Card>
           );
@@ -541,10 +555,11 @@ export function ReportsScreen() {
   const totals = rangeTotals(s, range, off);
   const savings = totals.income - totals.expense;
   const prevRangeSpan = rangeOffsets(range, off).length;
-  const prevExpense = range === 'month' ? expenseTotalFor(s, off - 1) : rangeTotals(s, range, off - prevRangeSpan).expense;
+  // 'year' compares with the same months of last year.
+  const prevExpense = range === 'month' ? expenseTotalFor(s, off - 1) : rangeTotals(s, range, off - (range === 'year' ? 12 : prevRangeSpan)).expense;
   const expenseDeltaPct = prevExpense > 0 ? Math.round(((totals.expense - prevExpense) / prevExpense) * 100) : 0;
-  const periodPhrase = range === 'month' ? 'this month than last month' : 'this period than the previous one';
-  const prevPhrase = range === 'month' ? 'last month' : 'the previous period';
+  const periodPhrase = range === 'month' ? 'this month than last month' : range === 'year' ? 'so far this year than by the same point last year' : 'this period than the previous one';
+  const prevPhrase = range === 'month' ? 'last month' : range === 'year' ? 'by this point last year' : 'the previous period';
   // With nothing spent in the previous period a percentage change is
   // meaningless (it used to divide by 1 and print e.g. "99900% more").
   const spendInsight = prevExpense === 0
@@ -634,11 +649,12 @@ export function NotesScreen() {
 }
 
 function lastExportLabel(ts: number): string {
-  if (!ts) return 'You haven’t exported a backup yet.';
+  // The share sheet doesn't tell us whether the file was actually saved, so
+  // this says when a backup file was last *made*, not that it was kept.
+  if (!ts) return 'You haven’t made a backup file yet.';
   const days = Math.floor((Date.now() - ts) / 86400000);
-  if (days <= 0) return 'Last exported today.';
-  if (days === 1) return 'Last exported yesterday.';
-  return `Last exported ${days} days ago.`;
+  const when = days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`;
+  return `Last backup file made ${when} — make sure you saved it somewhere off this device.`;
 }
 
 function lastAutoBackupLabel(ts: number): string {
@@ -758,7 +774,7 @@ export function SettingsScreen() {
           <ToggleSwitch value={s.pinLockOn} onToggle={s.togglePinLock} />
         </View>
         <View style={styles.settingsRow}>
-          <Text style={[styles.smallBody, { flex: 1 }]}>Unlock with fingerprint</Text>
+          <Text style={[styles.smallBody, { flex: 1 }]}>Unlock with Face ID / fingerprint</Text>
           <ToggleSwitch value={s.biometricOn} onToggle={s.toggleBiometric} />
         </View>
         <Pressable onPress={s.openRecoveryKey} style={[styles.settingsRow, { borderBottomWidth: 0 }]}>
@@ -770,7 +786,7 @@ export function SettingsScreen() {
       <Text style={styles.mutedLabel}>Notifications</Text>
       <Card style={{ padding: 0, overflow: 'hidden', marginTop: 8, marginBottom: s.notifMessage ? 8 : 20 }}>
         <View style={styles.settingsRow}>
-          <Text style={[styles.smallBody, { flex: 1 }]}>Bill, subscription &amp; debt reminders</Text>
+          <Text style={[styles.smallBody, { flex: 1 }]}>Bill, subscription, debt &amp; recurring reminders</Text>
           <ToggleSwitch value={s.notifOn} onToggle={s.toggleNotif} />
         </View>
         <View style={[styles.settingsRow, { borderBottomWidth: 0 }]}>

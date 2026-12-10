@@ -35,7 +35,7 @@ export function initNotifications() {
   unsubscribe?.();
   unsubscribe = useStore.subscribe((state, prev) => {
     const relevant =
-      state.bills !== prev.bills || state.subscriptions !== prev.subscriptions
+      state.bills !== prev.bills || state.subscriptions !== prev.subscriptions || state.recurringTransactions !== prev.recurringTransactions
       || state.debts !== prev.debts || state.budgets !== prev.budgets
       || state.budgetOverrides !== prev.budgetOverrides || state.transactions !== prev.transactions
       || state.notifOn !== prev.notifOn || state.currency !== prev.currency;

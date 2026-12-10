@@ -6,7 +6,7 @@ import Svg, { Path } from 'react-native-svg';
 import { colors, fonts, textAlpha, tint, gradients } from '../theme';
 import { FadeIn, PressableScale, Tilt3D, Float, CountUp, useAnimatedValue } from '../components/motion';
 import {
-  monthLabel, monthShort, monthKey, monthTotals, fmtAbs, fmtSigned, dayFmt, computePie, catById, txDelta, budgetAmountFor, accountBalances, activeAccounts, txCategoryLabel,
+  monthLabel, monthShort, monthKey, monthTotals, dueRecurringTransactions, fmtAbs, fmtSigned, dayFmt, computePie, catById, txDelta, budgetAmountFor, accountBalances, activeAccounts, txCategoryLabel,
 } from '../store/helpers';
 import { today, toDateStr } from '../store/now';
 import { Card, ChevronLeft, ChevronRight, ProgressBar, resolveColor, SearchIcon, IconTile, EmptyState } from '../components/primitives';
@@ -54,7 +54,11 @@ export function HomeScreen() {
   const budgetSpent = budgetRows.reduce((sum, b) => sum + b.spent, 0);
   const budgetTotal = budgetRows.reduce((sum, b) => sum + b.amount, 0);
 
-  const upcomingBills = s.bills.filter((b) => !b.paid);
+  const upcomingBills = s.bills.filter((b) => !b.paid).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  const todayIso = toDateStr(today());
+  const dueRecurring = dueRecurringTransactions(s);
+  /** Money text that respects the hide-balances toggle. */
+  const money = (n: number) => (s.hideBalances ? s.currency + MASK : s.currency + fmtAbs(n));
   const iOweTotal = s.debts.filter((d) => d.direction === 'owe').reduce((sum, d) => sum + (d.original - d.payments.reduce((a, p) => a + p.amount, 0)), 0);
   const owedToMeTotal = s.debts.filter((d) => d.direction === 'owed').reduce((sum, d) => sum + (d.original - d.payments.reduce((a, p) => a + p.amount, 0)), 0);
   const topList = s.shoppingLists[0];
@@ -201,6 +205,18 @@ export function HomeScreen() {
         </View>
       </FadeIn>
 
+      {dueRecurring.length > 0 && (
+        <FadeIn delay={next()}>
+          <Card onPress={() => s.setDash('moreRecurring')} style={[styles.widget, { flexDirection: 'row', alignItems: 'center', gap: 12 }]}>
+            <IconTile color={colors.warning} size={34}><GlyphPath d="M4 12a8 8 0 0114-5.3M20 12a8 8 0 01-14 5.3M18 3v4h-4M6 21v-4h4" color={colors.warning} /></IconTile>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.cardTitle}>{dueRecurring.length === 1 ? `${dueRecurring[0].title} is due` : `${dueRecurring.length} recurring items are due`}</Text>
+              <Text style={styles.mutedTiny}>Tap to add or skip</Text>
+            </View>
+          </Card>
+        </FadeIn>
+      )}
+
       {activeAccounts(s).length > 0 && (
         <FadeIn delay={next()}>
           <View style={styles.sectionHead}>
@@ -226,14 +242,14 @@ export function HomeScreen() {
               <IconTile color={colors.accent} size={34}><GlyphPath d="M4 12a8 8 0 1016 0 8 8 0 00-16 0zM12 4v8l5 3" color={colors.accent} /></IconTile>
               <View style={{ flex: 1 }}>
                 <Text style={styles.cardTitle}>Monthly budget</Text>
-                <Text style={styles.mutedTiny}>{s.currency}{fmtAbs(Math.max(0, budgetTotal - budgetSpent))} left · {s.budgets.length} budgets</Text>
+                <Text style={styles.mutedTiny}>{money(Math.max(0, budgetTotal - budgetSpent))} left · {s.budgets.length} budgets</Text>
               </View>
               <Text style={styles.widgetPct}>{budgetTotal ? Math.round((budgetSpent / budgetTotal) * 100) : 0}%</Text>
             </View>
             <ProgressBar pct={budgetTotal ? (budgetSpent / budgetTotal) * 100 : 0} />
             <View style={[styles.rowBetween, { marginTop: 8, marginBottom: 0 }]}>
-              <Text style={styles.mutedTiny}>Spent {s.currency}{fmtAbs(budgetSpent)}</Text>
-              <Text style={styles.mutedTiny}>of {s.currency}{fmtAbs(budgetTotal)}</Text>
+              <Text style={styles.mutedTiny}>Spent {money(budgetSpent)}</Text>
+              <Text style={styles.mutedTiny}>of {money(budgetTotal)}</Text>
             </View>
           </Card>
         </FadeIn>
@@ -244,10 +260,10 @@ export function HomeScreen() {
           {s.widgets.debts && (
             <Card onPress={s.goDebts} style={{ flex: 1 }}>
               <Text style={styles.smallLabel}>I owe</Text>
-              <Text style={[styles.gridValue, { color: colors.expense }]} numberOfLines={1}>{s.currency}{fmtAbs(iOweTotal)}</Text>
+              <Text style={[styles.gridValue, { color: colors.expense }]} numberOfLines={1}>{money(iOweTotal)}</Text>
               <View style={styles.miniDivider} />
               <Text style={styles.smallLabel}>Owed to me</Text>
-              <Text style={[styles.gridValue, { color: colors.income }]} numberOfLines={1}>{s.currency}{fmtAbs(owedToMeTotal)}</Text>
+              <Text style={[styles.gridValue, { color: colors.income }]} numberOfLines={1}>{money(owedToMeTotal)}</Text>
             </Card>
           )}
           {s.widgets.subscriptions && (
@@ -255,7 +271,7 @@ export function HomeScreen() {
               <IconTile color={colors.info} size={34}><GlyphPath d="M4 12a8 8 0 0114-5.3M20 12a8 8 0 01-14 5.3M18 3v4h-4M6 21v-4h4" color={colors.info} /></IconTile>
               <View style={{ marginTop: 14 }}>
                 <Text style={styles.smallLabel}>Subscriptions</Text>
-                <Text style={styles.gridValue} numberOfLines={1}>{s.currency}{fmtAbs(subsMonthly)}<Text style={styles.mutedSmall}>/mo</Text></Text>
+                <Text style={styles.gridValue} numberOfLines={1}>{money(subsMonthly)}<Text style={styles.mutedSmall}>/mo</Text></Text>
                 <Text style={styles.mutedTiny}>{s.subscriptions.length} active</Text>
               </View>
             </Card>
@@ -274,10 +290,10 @@ export function HomeScreen() {
             {upcomingBills.slice(0, 3).map((b) => (
               <View key={b.id} style={styles.billRow}>
                 <View style={styles.billDate}>
-                  <Text style={styles.billDateText}>{dayFmt(b.dueDate)}</Text>
+                  <Text style={[styles.billDateText, b.dueDate < todayIso && { color: colors.expense }]}>{/^\d{4}-\d{2}-\d{2}$/.test(b.dueDate) ? dayFmt(b.dueDate) : '—'}</Text>
                 </View>
-                <Text style={[styles.rowSmall, { flex: 1 }]} numberOfLines={1}>{b.name}</Text>
-                <Text style={styles.rowSmallHeading}>{s.currency}{fmtAbs(b.amount)}</Text>
+                <Text style={[styles.rowSmall, { flex: 1 }]} numberOfLines={1}>{b.name}{b.dueDate < todayIso ? ' · overdue' : ''}</Text>
+                <Text style={styles.rowSmallHeading}>{b.amountVaries ? 'Varies' : money(b.amount)}</Text>
               </View>
             ))}
             {upcomingBills.length === 0 && <Text style={styles.mutedTiny}>Nothing due soon. 🎉</Text>}
